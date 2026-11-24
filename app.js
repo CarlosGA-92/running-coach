@@ -1007,6 +1007,7 @@
     <div class="card"><h2>Strava</h2>
       <label>Dirección de tu Worker (ver GUIA.md)</label><input data-s="strava.worker" data-t="url" placeholder="https://xxxx.workers.dev" value="${esc(S.strava.worker)}">
       ${S.strava.worker && !S.strava.tokens ? `<div class="sub small" style="margin-top:8px">Recomendado: pulsa «Obtener código», autoriza en Strava, copia el código que aparece y pégalo aquí.</div><div class="btns"><button class="primary" data-act="strava-manual">Obtener código</button></div><label>Código</label><input id="stCode" placeholder="Pega aquí el código"><div class="btns"><button data-act="strava-code">Usar código</button><button data-act="strava-connect">Conectar automáticamente</button></div>` : ''}
+      ${S.strava.tokens ? `<div class="sub small" style="margin-top:10px">V4 opcional: permite que Cloudflare actualice D1 aunque no abras la web. La autorización renovable se guarda cifrada en el servidor; puedes desactivarla.</div><div class="btns"><button data-act="background-enable">Activar V4 en segundo plano</button><button data-act="background-disable">Desactivar V4</button><button data-act="background-status">Estado V4</button></div>` : ''}
       <div class="btns">${S.strava.worker && S.strava.tokens ? '<button data-act="strava-connect">Reautorizar</button>' : ''}${S.strava.tokens ? '<button data-act="strava-sync">Sincronizar</button><button data-act="strava-athlete-id">Ver mi ID de atleta</button><button class="danger" data-act="strava-disc">Desconectar</button>' : ''}</div>
       <div class="sub small" style="margin-top:8px">Sincronización automática al abrir o volver a la app si han pasado 15 minutos desde la última importación. Puedes sincronizar manualmente cuando quieras.</div></div>
     <div class="card"><h2>Apple Watch · Intervals.icu</h2>
@@ -1120,11 +1121,34 @@
     const st = S.strava;
     if (!st.tokens) throw new Error('Strava no está autorizado.');
     if (st.tokens.expires_at < Date.now() / 1000 + 60) {
+      const v4key=localStorage.getItem('rca_v4_device_key');
+      if(v4key){
+        const vr=await fetch(workerBase()+'/background/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({device_key:v4key})});
+        if(!vr.ok)throw new Error('No se pudo renovar Strava con V4; revisa V4 o reautoriza Strava.');
+        const fresh=await vr.json();
+        st.tokens={...st.tokens,access_token:fresh.access_token,expires_at:fresh.expires_at};save();
+        return st.tokens.access_token;
+      }
       const r = await fetch(workerBase() + '/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: st.tokens.refresh_token }) });
       if (!r.ok) throw new Error('No se pudo renovar el permiso de Strava (' + r.status + '). Vuelve a conectar.');
       st.tokens = await r.json(); save();
     }
     return st.tokens.access_token;
+  }
+  async function backgroundControl(action) {
+    if(!S.strava.tokens) {toast('Primero conecta Strava');return;}
+    if(action==='enable' && !confirm('Cloudflare guardará cifrada una credencial renovable de Strava para sincronizar mientras la web esté cerrada. ¿Activar?'))return;
+    try {
+      const token=await ensureStravaToken();
+      const deviceKey=action==='enable'?(localStorage.getItem('rca_v4_device_key')||Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('')):null;
+      const r=await fetch(workerBase()+'/background/'+action,{method:action==='status'?'GET':'POST',headers:{Authorization:'Bearer '+token,...(action==='enable'?{'Content-Type':'application/json'}:{})},...(action==='enable'?{body:JSON.stringify({refresh_token:S.strava.tokens.refresh_token,device_key:deviceKey})}:{})});
+      const d=await r.json();if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
+      if(action==='enable')localStorage.setItem('rca_v4_device_key',deviceKey);
+      if(action==='disable')localStorage.removeItem('rca_v4_device_key');
+      ui.stravaMsg=action==='status'?(d.enabled?'V4 activa.':'V4 no activada.')+' Webhook '+(d.webhookConfigured?'configurado.':'pendiente.')+' Eventos pendientes: '+d.pending:
+        action==='enable'?'V4 activada: importacion en segundo plano habilitada.':'V4 desactivada: el servidor ya no conserva tu permiso.';
+      render();toast(ui.stravaMsg);
+    }catch(e){toast('V4: '+e.message);}
   }
   async function stravaFetch(path) {
     const token = await ensureStravaToken();
@@ -1423,6 +1447,9 @@
       try { S.strava.tokens = parsePack(v); save(); ui.stravaMsg = 'Strava conectado.'; toast('Strava conectado'); }
       catch (e) { toast('Ese código no es válido. Cópialo entero.'); }
     },
+    'background-enable': () => backgroundControl('enable'),
+    'background-disable': () => backgroundControl('disable'),
+    'background-status': () => backgroundControl('status'),
     'strava-sync': () => { stravaSync(); },
     'strava-athlete-id': async () => {
       try {
