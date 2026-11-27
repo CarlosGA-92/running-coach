@@ -1,5 +1,5 @@
 
-/* Running Coach V8.1: optional shared profile/calendar in Cloudflare D1.
+/* Running Coach V8.4: optional shared profile/calendar in Cloudflare D1.
    Strava access/refresh tokens and conversations NEVER leave this device.
    No silent first migration; Cloud revisions protect against stale writes. */
 (function () {
@@ -17,38 +17,30 @@
   meta = {linked:false,revision:0,ack:'',...meta};
   let status = meta.linked ? 'loading' : 'checking', message = '';
   let remote = null, importing = null, busy = false, silent = false, timer = null;
-  
-const CONFLICT_BACKUP_KEY = 'rca_conflict_backups_v83';
-
-let conflictBackups = {
-  local: false,
-  cloud: false,
-  cloudRevision: 0
-};
-
-try {
-  const saved = JSON.parse(
-    sessionStorage.getItem(CONFLICT_BACKUP_KEY) || 'null'
-  );
-
-  if (saved && typeof saved === 'object') {
-    conflictBackups = {
-      local: saved.local === true,
-      cloud: saved.cloud === true,
-      cloudRevision: Number(saved.cloudRevision) || 0
-    };
-  }
-} catch (_) {}
-
-function saveConflictBackups() {
+  const BACKUP_KEY = 'rca_conflict_backups_v84';
+  const emptyBackups = () => ({local:false,cloud:false,cloudRevision:0,localHash:''});
+  let conflictBackups = emptyBackups();
   try {
-    sessionStorage.setItem(
-      CONFLICT_BACKUP_KEY,
-      JSON.stringify(conflictBackups)
-    );
+    const cached = JSON.parse(sessionStorage.getItem(BACKUP_KEY) || 'null');
+    if (cached && typeof cached === 'object') {
+      conflictBackups = {...emptyBackups(),...cached};
+    }
   } catch (_) {}
-}
-
+  function persistBackups() {
+    try { sessionStorage.setItem(BACKUP_KEY, JSON.stringify(conflictBackups)); } catch (_) {}
+  }
+  function clearBackups() { conflictBackups=emptyBackups();persistBackups(); }
+  function validateBackups(revision) {
+    if (conflictBackups.local && conflictBackups.localHash !== hash()) {
+      conflictBackups.local=false;
+      conflictBackups.localHash='';
+    }
+    if (conflictBackups.cloud && conflictBackups.cloudRevision !== revision) {
+      conflictBackups.cloud=false;
+      conflictBackups.cloudRevision=0;
+    }
+    persistBackups();
+  }
   function persist() { try { localStorage.setItem(META_KEY,JSON.stringify(meta)); } catch (_) {} }
   function refresh() { app.render(); }
   const isDirty = () => !!meta.linked && meta.ack !== hash();
@@ -198,91 +190,29 @@ function saveConflictBackups() {
     if (!r.ok) {const e=new Error(data.error||('HTTP '+r.status));e.code=r.status;throw e;}
     return data;
   }
-  
-async function pull() {
-  if (busy) return;
-
-  if (
-    !app.S.strava.worker ||
-    !app.S.strava.tokens
-  ) {
-    status = 'auth';
-    message = 'Conecta Strava aqui para autenticar la sincronizacion.';
-    refresh();
-    return;
-  }
-
-  // V8.3: cancelar una subida programada
-  // mientras comprobamos la nube.
-  if (timer) {
-    clearTimeout(timer);
-    timer = null;
-  }
-
-  busy = true;
-  status = 'checking';
-  refresh();
-
-  try {
-    const data = await request('GET');
-    remote = data;
-
-    if (!meta.linked) {
-      status = data.exists ? 'available' : 'empty';
-      message = '';
-
-    } else if (!data.exists) {
-      status = 'error';
-      message =
-        'La nube no tiene un perfil compartido. No se han enviado datos.';
-
-    } else if (data.revision === meta.revision) {
-      status = isDirty() ? 'pending' : 'ok';
-      message = '';
-
-    } else if (isDirty()) {
-      status = 'conflict';
-
-      conflictBackups = {
-        local: false,
-        cloud: false,
-        cloudRevision: 0
-      };
-
-      message =
-        'Hay cambios locales y cambios en la nube. Revisa ambas copias antes de unirlas.';
-
-    } else {
-      silent = true;
-
-      try {
-        app.installSharedState(data.state);
-      } finally {
-        silent = false;
+  async function pull() {
+    if (busy) return;
+    if (!app.S.strava.worker || !app.S.strava.tokens) {status='auth';message='Conecta Strava aqui para autenticar la sincronizacion.';refresh();return;}
+    if (timer) {clearTimeout(timer);timer=null;}
+    busy=true;status='checking';refresh();
+    try {
+      const data=await request('GET'); remote=data;
+      if (!meta.linked) {status=data.exists?'available':'empty';message='';}
+      else if (!data.exists) {status='error';message='La nube no tiene un perfil compartido. No se han enviado datos.';}
+      else if (data.revision===meta.revision) {
+        status=isDirty()?'pending':'ok';message='';
+      } else if (isDirty()) {
+        status='conflict';validateBackups(data.revision);message='Hay cambios locales y cambios en la nube. Revisa ambas copias antes de unirlas.';
+      } else {
+        silent=true;
+        try {app.installSharedState(data.state);}finally{silent=false;}
+        meta.revision=data.revision;meta.ack=hash();persist();
+        status='ok';message='Perfil y calendario actualizados desde otro dispositivo.';
       }
-
-      meta.revision = data.revision;
-      meta.ack = hash();
-      persist();
-
-      status = 'ok';
-      message =
-        'Perfil y calendario actualizados desde otro dispositivo.';
-    }
-
-  } catch (e) {
-    status = 'error';
-    message = e.message;
-
-  } finally {
-    busy = false;
-    refresh();
+    } catch(e) {status='error';message=e.message;}
+    finally {busy=false;refresh();}
+    if (status==='pending') schedule();
   }
-
-  if (status === 'pending') {
-    schedule();
-  }
-}
   async function push() {
     if (busy || !meta.linked || status==='conflict') return;
     if (!isDirty()) {status='ok';refresh();return;}
@@ -293,7 +223,7 @@ async function pull() {
       meta.revision=res.revision;meta.ack=snapshotHash;persist();
       status=isDirty()?'pending':'ok';message='Cambios guardados en la nube.';
     } catch(e) {
-      status=e.code===409?'conflict':'error';if (status==='conflict') conflictBackups={local:false,cloud:false,cloudRevision:0};message=e.message;
+      status=e.code===409?'conflict':'error';if (status==='conflict') clearBackups();message=e.message;
     } finally {busy=false;refresh();}
     if (status==='pending') schedule();
   }
@@ -302,30 +232,12 @@ async function pull() {
     if (!meta.linked || busy || status==='conflict') return;
     timer=setTimeout(()=>{timer=null;push();},1400);
   }
-  
-function onLocalSave() {
-  if (
-    silent ||
-    !meta.linked ||
-    !meta.ack
-  ) {
-    return;
+  function onLocalSave() {
+    if (silent || !meta.linked || !meta.ack) return;
+    if (isDirty() && status!=='conflict' && status!=='checking' && status!=='loading' && status!=='uploading') {
+      status='pending';schedule();
+    }
   }
-
-  // V8.3: no programar una subida mientras
-  // estamos comprobando o actualizando la nube.
-  if (
-    isDirty() &&
-    status !== 'conflict' &&
-    status !== 'checking' &&
-    status !== 'loading' &&
-    status !== 'uploading'
-  ) {
-    status = 'pending';
-    schedule();
-  }
-}
-
   function download(data,name) {
     const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;
@@ -366,6 +278,7 @@ function onLocalSave() {
   }
   async function resolveConflict(prefer) {
     if (!meta.linked || busy) return;
+    validateBackups(conflictBackups.cloudRevision);
     if (!conflictBackups.local || !conflictBackups.cloud) {
       message='Descarga ambas copias antes de resolver el conflicto.'; refresh(); return;
     }
@@ -373,7 +286,7 @@ function onLocalSave() {
       const fresh=await request('GET');
       if (!fresh.exists) throw new Error('No hay perfil compartido.');
       if (fresh.revision!==conflictBackups.cloudRevision) {
-        remote=fresh; conflictBackups.cloud=false;
+        remote=fresh; conflictBackups.cloud=false;conflictBackups.cloudRevision=0;persistBackups();
         status='conflict';message='La nube ha cambiado otra vez. Descarga su nueva copia antes de fusionar.'; refresh(); return;
       }
       const local=get();
@@ -386,7 +299,7 @@ function onLocalSave() {
       silent=true;
       try {app.installSharedState(merged.state);}finally{silent=false;}
       meta.linked=true;meta.revision=res.revision;meta.ack=hash();persist();
-      status='ok';message='Conflicto resuelto y datos unificados. Vinculaciones recuperadas: '+merged.report.linksRestored+'.';
+      clearBackups();status='ok';message='Conflicto resuelto y datos unificados. Vinculaciones recuperadas: '+merged.report.linksRestored+'.';
     }catch(e){status=e.code===409?'conflict':'error';message=e.message;}
     finally{busy=false;refresh();}
   }
@@ -437,15 +350,15 @@ function onLocalSave() {
       else if (act==='seed') await seed();
       else if (act==='link') await linkExisting();
       else if (act==='download-local') download(app.S,'running-coach-copia-local.json');
-      else if (act==='backup-local') {download(app.S,'running-coach-local-conflicto.json');conflictBackups.local=true;refresh();}
+      else if (act==='backup-local') {download(app.S,'running-coach-local-conflicto.json');conflictBackups.local=true;conflictBackups.localHash=hash();persistBackups();refresh();}
       else if (act==='backup-cloud') {
         if (!remote?.exists) throw new Error('Pulsa Sincronizar ahora para preparar una copia reciente de la nube.');
         download(remote.state,'running-coach-nube-conflicto.json');
-        conflictBackups.cloud=true;conflictBackups.cloudRevision=remote.revision;refresh();
+        conflictBackups.cloud=true;conflictBackups.cloudRevision=remote.revision;persistBackups();refresh();
       }
       else if (act==='unlink') {
         if (confirm('Se desvincula SOLO este dispositivo. El perfil en D1 no se borra. Continuar?')) {
-          meta={linked:false,revision:0,ack:''};persist();status='available';refresh();
+          meta={linked:false,revision:0,ack:''};persist();clearBackups();status='available';refresh();
         }
       } else if (act==='resolve-local') await resolveConflict('local');
       else if (act==='resolve-cloud') await resolveConflict('cloud');
@@ -459,3 +372,4 @@ function onLocalSave() {
   window.RCACloud=api;
   api.ready=pull().catch(e=>{status='error';message=e.message;refresh();});
 })();
+
