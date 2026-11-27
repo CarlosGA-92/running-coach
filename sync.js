@@ -167,28 +167,91 @@
     if (!r.ok) {const e=new Error(data.error||('HTTP '+r.status));e.code=r.status;throw e;}
     return data;
   }
-  async function pull() {
-    if (busy) return;
-    if (!app.S.strava.worker || !app.S.strava.tokens) {status='auth';message='Conecta Strava aqui para autenticar la sincronizacion.';refresh();return;}
-    busy=true;status='checking';refresh();
-    try {
-      const data=await request('GET'); remote=data;
-      if (!meta.linked) {status=data.exists?'available':'empty';message='';}
-      else if (!data.exists) {status='error';message='La nube no tiene un perfil compartido. No se han enviado datos.';}
-      else if (data.revision===meta.revision) {
-        status=isDirty()?'pending':'ok';message='';
-      } else if (isDirty()) {
-        status='conflict';conflictBackups={local:false,cloud:false,cloudRevision:0};message='Hay cambios locales y cambios en la nube. Revisa ambas copias antes de unirlas.';
-      } else {
-        silent=true;
-        try {app.installSharedState(data.state);}finally{silent=false;}
-        meta.revision=data.revision;meta.ack=hash();persist();
-        status='ok';message='Perfil y calendario actualizados desde otro dispositivo.';
-      }
-    } catch(e) {status='error';message=e.message;}
-    finally {busy=false;refresh();}
-    if (status==='pending') schedule();
+  
+async function pull() {
+  if (busy) return;
+
+  if (
+    !app.S.strava.worker ||
+    !app.S.strava.tokens
+  ) {
+    status = 'auth';
+    message = 'Conecta Strava aqui para autenticar la sincronizacion.';
+    refresh();
+    return;
   }
+
+  // V8.3: cancelar una subida programada
+  // mientras comprobamos la nube.
+  if (timer) {
+    clearTimeout(timer);
+    timer = null;
+  }
+
+  busy = true;
+  status = 'checking';
+  refresh();
+
+  try {
+    const data = await request('GET');
+    remote = data;
+
+    if (!meta.linked) {
+      status = data.exists ? 'available' : 'empty';
+      message = '';
+
+    } else if (!data.exists) {
+      status = 'error';
+      message =
+        'La nube no tiene un perfil compartido. No se han enviado datos.';
+
+    } else if (data.revision === meta.revision) {
+      status = isDirty() ? 'pending' : 'ok';
+      message = '';
+
+    } else if (isDirty()) {
+      status = 'conflict';
+
+      conflictBackups = {
+        local: false,
+        cloud: false,
+        cloudRevision: 0
+      };
+
+      message =
+        'Hay cambios locales y cambios en la nube. Revisa ambas copias antes de unirlas.';
+
+    } else {
+      silent = true;
+
+      try {
+        app.installSharedState(data.state);
+      } finally {
+        silent = false;
+      }
+
+      meta.revision = data.revision;
+      meta.ack = hash();
+      persist();
+
+      status = 'ok';
+      message =
+        'Perfil y calendario actualizados desde otro dispositivo.';
+    }
+
+  } catch (e) {
+    status = 'error';
+    message = e.message;
+
+  } finally {
+    busy = false;
+    refresh();
+  }
+
+  if (status === 'pending') {
+    schedule();
+  }
+}
   async function push() {
     if (busy || !meta.linked || status==='conflict') return;
     if (!isDirty()) {status='ok';refresh();return;}
@@ -208,10 +271,30 @@
     if (!meta.linked || busy || status==='conflict') return;
     timer=setTimeout(()=>{timer=null;push();},1400);
   }
-  function onLocalSave() {
-    if (silent || !meta.linked || !meta.ack) return;
-    if (isDirty() && status!=='conflict') {status='pending';schedule();}
+  
+function onLocalSave() {
+  if (
+    silent ||
+    !meta.linked ||
+    !meta.ack
+  ) {
+    return;
   }
+
+  // V8.3: no programar una subida mientras
+  // estamos comprobando o actualizando la nube.
+  if (
+    isDirty() &&
+    status !== 'conflict' &&
+    status !== 'checking' &&
+    status !== 'loading' &&
+    status !== 'uploading'
+  ) {
+    status = 'pending';
+    schedule();
+  }
+}
+
   function download(data,name) {
     const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;
