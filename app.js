@@ -69,20 +69,43 @@
      La IA lo interpreta, pero el calculo numerico depende de datos medidos,
      no de un texto inventado por el modelo. El plan se cambia por separado. */
   const fitNow = () => R.estimateFitness(S.runs, S.profile);
+  
   function applyFitness() {
-    const f = fitNow(), p = S.profile;
-    const source = { fromData: f.fromData, runs: f.runsConsidered,
-      windowDays: 42, confidence: f.confidence, latestRunDate: f.latestRunDate || null,
-      longestMovingMin: Math.round(f.longestMovingMin || 0),
-      estimatedContinuous: true };
-    if (f.fromData) {
-      p.easyPace = Math.round(f.easyPace);
-      p.continuousMin = f.baseMin; // proxy para plan; NO una continuidad demostrada
-    }
-    p.fitnessSource = source;
-    save();
-    return f;
+  const f = fitNow(), p = S.profile;
+  const oldEasyPace = p.easyPace;
+  const oldContinuousMin = p.continuousMin;
+
+  const source = {
+    fromData: f.fromData,
+    runs: f.runsConsidered,
+    windowDays: 42,
+    confidence: f.confidence,
+    latestRunDate: f.latestRunDate || null,
+    longestMovingMin: Math.round(f.longestMovingMin || 0),
+    estimatedContinuous: true
+  };
+
+  if (f.fromData) {
+    p.easyPace = Math.round(f.easyPace);
+    p.continuousMin = f.baseMin;
   }
+
+  const nextSource = JSON.stringify(source);
+  const previousSource = JSON.stringify(p.fitnessSource);
+
+  const changed =
+    oldEasyPace !== p.easyPace ||
+    oldContinuousMin !== p.continuousMin ||
+    previousSource !== nextSource;
+
+  p.fitnessSource = source;
+
+  // V8.3: evitar escrituras innecesarias al abrir la app.
+  if (changed) save();
+
+  return f;
+}
+
   /* ---- Ciclo de vida de objetivos ---- */
   function maintainGoal() { return { id: R.uid(), title: 'Mantener y mejorar la forma', kind: 'maintain', distanceKm: 0, date: R.MAINTAIN_DATE, targetTimeSec: null, status: 'active', resultSec: null, achievedRunId: null }; }
   function activateGoal(g) {
@@ -1518,25 +1541,93 @@
   });
   document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'chatIn') { ACTIONS['chat-send'](); render(); } });
 
+  
   /* ---------------- Arranque ---------------- */
   handleHash();
-  reconcileExistingRuns();
-  applyFitness(); // al actualizar la app, recalcula con los entrenos ya guardados
-  lifecycle();
-  handleMissed();
   render();
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
-  // Automático al abrir y al regresar a primer plano; no es sincronización en segundo plano.
-  setTimeout(() => {
-    const ready = window.RCACloud?.ready;
-    if (ready) ready.then(() => maybeAutoSync(), () => maybeAutoSync());
-    else maybeAutoSync();
+
+  if (
+    'serviceWorker' in navigator &&
+    location.protocol.startsWith('http')
+  ) {
+    navigator.serviceWorker
+      .register('sw.js')
+      .catch(() => {});
+  }
+
+  // V8.3: esperar a comprobar la nube antes de
+  // modificar el estado compartido al arrancar.
+  function safeToMaintainSharedState() {
+    const cloud = window.RCACloud;
+
+    return (
+      !cloud?.isLinked?.() ||
+      cloud.getStatus?.() === 'ok'
+    );
+  }
+
+  function startupMaintenance() {
+    if (!safeToMaintainSharedState()) return false;
+
+    reconcileExistingRuns();
+    applyFitness();
+    lifecycle();
+    handleMissed();
+    render();
+
+    return true;
+  }
+
+  // No importar nuevas carreras si hay un conflicto
+  // o una sincronización pendiente.
+  function safeAutoSync() {
+    const cloud = window.RCACloud;
+
+    if (
+      cloud?.isLinked?.() &&
+      cloud.getStatus?.() !== 'ok'
+    ) {
+      return;
+    }
+
+    return maybeAutoSync();
+  }
+
+  setTimeout(async () => {
+    const cloud = window.RCACloud;
+
+    if (cloud?.ready) {
+      try {
+        await cloud.ready;
+      } catch (_) {
+        // El estado de sincronización indica el fallo.
+      }
+    }
+
+    startupMaintenance();
+    safeAutoSync();
   }, 900);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible') return;
-    if (window.RCACloud) window.RCACloud.pull().then(() => maybeAutoSync());
-    else maybeAutoSync();
-  });
+
+  document.addEventListener(
+    'visibilitychange',
+    async () => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
+
+      const cloud = window.RCACloud;
+
+      if (cloud) {
+        try {
+          await cloud.pull();
+        } catch (_) {
+          return;
+        }
+      }
+
+      safeAutoSync();
+    }
+  );
   window.__rca = {
     get S() { return S; }, ui, render, R,
     workerBase,
