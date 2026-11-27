@@ -17,7 +17,38 @@
   meta = {linked:false,revision:0,ack:'',...meta};
   let status = meta.linked ? 'loading' : 'checking', message = '';
   let remote = null, importing = null, busy = false, silent = false, timer = null;
-  let conflictBackups = { local:false, cloud:false, cloudRevision:0 };
+  
+const CONFLICT_BACKUP_KEY = 'rca_conflict_backups_v83';
+
+let conflictBackups = {
+  local: false,
+  cloud: false,
+  cloudRevision: 0
+};
+
+try {
+  const saved = JSON.parse(
+    sessionStorage.getItem(CONFLICT_BACKUP_KEY) || 'null'
+  );
+
+  if (saved && typeof saved === 'object') {
+    conflictBackups = {
+      local: saved.local === true,
+      cloud: saved.cloud === true,
+      cloudRevision: Number(saved.cloudRevision) || 0
+    };
+  }
+} catch (_) {}
+
+function saveConflictBackups() {
+  try {
+    sessionStorage.setItem(
+      CONFLICT_BACKUP_KEY,
+      JSON.stringify(conflictBackups)
+    );
+  } catch (_) {}
+}
+
   function persist() { try { localStorage.setItem(META_KEY,JSON.stringify(meta)); } catch (_) {} }
   function refresh() { app.render(); }
   const isDirty = () => !!meta.linked && meta.ack !== hash();
