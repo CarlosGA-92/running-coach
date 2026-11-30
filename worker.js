@@ -12,21 +12,544 @@
  *   GET  /callback          → Strava vuelve aquí; se canjea el código y se devuelve a tu web con los tokens en la parte #
  *   POST /refresh           → renueva el token {refresh_token}
  *   GET  /api/...           → reenvía a https://www.strava.com/api/v3/... con tu token (solo rutas de lectura)
- * No guarda nada. Solo responde a tu web (CORS restringido a APP_ORIGIN).
+ *   POST /coach            → coach generativo con Workers AI binding 'AI'.
+ *   POST /intervals/workout → publica/actualiza una sesión Run en Intervals.icu.
+ *   POST /intervals/delete  → retira únicamente sesiones creadas por Running Coach.
+ *   INTERVALS_API_KEY       → SECRET de la cuenta propia de Intervals.icu.
+ *   INTERVALS_ATHLETE_ID    → ID de atleta de Intervals.icu (p. ej. i805906).
+ *   ALLOWED_STRAVA_ATHLETE_ID (texto) → número de atleta autorizado a usar IA.
+ * V8.1: Cloudflare D1 guarda un estado compartido por atleta, sin credenciales Strava.
+ * Binding: DB (D1), tabla: running_coach_state.
  */
 const b64url = s => btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
+
+// Convierte la estructura original del coach (min + km/h, con repeticiones)
+// a la sintaxis oficial de entrenamientos de Intervals.icu.
+const INTERVALS_KINDS = {
+  calentamiento:'Calentamiento', progresion:'Progresion', carrera:'Carrera',
+  caminar:'Caminar', recuperacion:'Recuperacion', enfriamiento:'Enfriamiento'
+};
+function intervalsWorkout(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Sesión incorrecta.');
+  if (typeof body.id !== 'string' || !/^[a-zA-Z0-9_-]{6,64}$/.test(body.id)) throw new Error('ID de sesión inválido.');
+  if (typeof body.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.date) ||
+      Number.isNaN(Date.parse(body.date + 'T00:00:00Z')) ||
+      new Date(body.date+'T00:00:00Z').toISOString().slice(0,10) !== body.date) throw new Error('Fecha no válida.');
+  if (typeof body.title !== 'string' || !body.title.trim() || body.title.length > 110) throw new Error('Título no válido.');
+  if (!Array.isArray(body.items) || !body.items.length || body.items.length > 50) throw new Error('Bloques incorrectos.');
+  let total = 0, lines = [], count = 0;
+  const paceLabel = s => `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+  const durLabel = s => {
+    const m = Math.floor(s/60), rest = s%60;
+    return (m ? m+'m' : '') + (rest ? rest+'s' : '') || '0s';
+  };
+  function blockLine(b) {
+    if (!b || b.t !== 'b' || !Object.hasOwn(INTERVALS_KINDS,b.kind) ||
+        !Number.isFinite(b.min) || b.min <= 0 || b.min > 180 ||
+        !Number.isFinite(b.kmh) || b.kmh < 2 || b.kmh > 30) throw new Error('Hay un bloque con duración o ritmo inválido.');
+    const secs = Math.round(b.min * 60);
+    if (secs < 5) throw new Error('Cada bloque debe durar al menos cinco segundos.');
+    const pace = Math.round(3600/b.kmh);
+    const margin = ['caminar','recuperacion','enfriamiento','calentamiento'].includes(b.kind) ? 30 : 15;
+    const fast = Math.max(120,pace-margin), slow = Math.min(1800,pace+margin);
+    count++;
+    return {text:`- ${INTERVALS_KINDS[b.kind]} ${durLabel(secs)} ${paceLabel(fast)}-${paceLabel(slow)}/km Pace`,secs};
+  }
+  for (const item of body.items) {
+    if (item?.t === 'b') {
+      const b=blockLine(item); lines.push(b.text); total+=b.secs;
+    } else if (item?.t === 'r') {
+      if (!Number.isInteger(item.reps) || item.reps < 1 || item.reps > 30 ||
+          !Array.isArray(item.items) || !item.items.length || item.items.length > 15 ||
+          item.items.some(b=>b?.t!=='b')) throw new Error('Repeticiones incorrectas.');
+      const blocks = item.items.map(blockLine);
+      lines.push('', `${item.reps}x`, ...blocks.map(b=>b.text), '');
+      total+=item.reps*blocks.reduce((sum,b)=>sum+b.secs,0);
+    } else throw new Error('Tipo de bloque desconocido.');
+  }
+  if (total > 4*3600 || count > 100 || total < 30) throw new Error('Duración o número de bloques no admitidos.');
+  const name='Running Coach · '+body.title.trim().replace(/[\r\n\t]/g,' ').slice(0,90);
+  return {
+    category:'WORKOUT', type:'Run', name,
+    start_date_local:body.date+'T00:00:00',
+    external_id:'running-coach-'+body.id,
+    description:lines.join('\n').trim(),
+    moving_time:total
+  };
+}
+
+
+/* V4: sincronizacion Strava en segundo plano (opt-in). Requiere migracion SQL y secretos.
+ * No guarda tokens en el estado JSON de Running Coach ni los expone a MCP. */
+const V4_ID = (env) => String(env.ALLOWED_STRAVA_ATHLETE_ID || '').trim();
+const V4_JSON = (data, status=200, headers={}) => new Response(JSON.stringify(data), {
+  status, headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...headers}
+});
+const V4_KEY = async env => {
+  const raw=String(env.STRAVA_TOKEN_ENCRYPTION_KEY || '');
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(raw)) throw Error('Clave de cifrado ausente o incorrecta');
+  const b=Uint8Array.from(atob(raw),x=>x.charCodeAt(0));
+  if (b.length!==32) throw Error('La clave debe tener 32 bytes');
+  return crypto.subtle.importKey('raw',b,{name:'AES-GCM'},false,['encrypt','decrypt']);
+};
+const v4Enc=async (env,value) => {
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv},await V4_KEY(env),new TextEncoder().encode(value));
+  return btoa(String.fromCharCode(...iv))+'.'+btoa(String.fromCharCode(...new Uint8Array(encrypted)));
+};
+const v4Dec=async (env,text) => {
+  const [a,b]=String(text).split('.');
+  const iv=Uint8Array.from(atob(a),x=>x.charCodeAt(0));
+  const bytes=Uint8Array.from(atob(b),x=>x.charCodeAt(0));
+  return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv},await V4_KEY(env),bytes));
+};
+const v4Hash=async v=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)))).map(x=>x.toString(16).padStart(2,'0')).join('');
+const v4VerifiedAthlete=async (req,env) => {
+  if(req.headers.get('Origin')!==env.APP_ORIGIN) return false;
+  const bearer=req.headers.get('Authorization') || '';
+  if(!/^Bearer [A-Za-z0-9_-]{10,}$/.test(bearer)) return false;
+  const r=await fetch('https://www.strava.com/api/v3/athlete',{headers:{Authorization:bearer},cf:{cacheTtl:0}}).catch(()=>null);
+  if(!r?.ok) return false;
+  const a=await r.json().catch(()=>null);
+  return String(a?.id)===V4_ID(env);
+};
+async function v4Tokens(env){
+  const row=await env.DB.prepare('SELECT refresh_cipher FROM rc_v4_credentials WHERE athlete_id=?').bind(V4_ID(env)).first();
+  if(!row) return null;
+  // Always refresh, so the latest rotated refresh token is persisted before fetching activities.
+  const refresh=await v4Dec(env,row.refresh_cipher);
+  const r=await fetch('https://www.strava.com/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:env.STRAVA_CLIENT_ID,client_secret:env.STRAVA_CLIENT_SECRET,grant_type:'refresh_token',refresh_token:refresh})});
+  if(!r.ok) throw Error('STRAVA_REFRESH_'+r.status);
+  const tokens=await r.json();
+  if(!tokens.access_token || !tokens.refresh_token) throw Error('STRAVA_TOKENS_INVALID');
+  // Concurrency guard: a stale refresh must not replace the newer rotated token.
+  const cipher=await v4Enc(env,tokens.refresh_token);
+  const updated=await env.DB.prepare('UPDATE rc_v4_credentials SET refresh_cipher=?,updated_at=? WHERE athlete_id=? AND refresh_cipher=?')
+    .bind(cipher,new Date().toISOString(),V4_ID(env),row.refresh_cipher).run();
+  if(!updated.meta.changes) throw Error('STRAVA_REFRESH_RACE_RETRY');
+  return {access_token:tokens.access_token,expires_at:tokens.expires_at};
+}
+const v4Run=a=>{
+  const start=String(a.start_date||'');
+  const date=String(a.start_date_local||a.start_date||'').slice(0,10);
+  const splits=(a.splits_metric||[]).map((s,i)=>({km:i+1,paceSec:s.moving_time&&s.distance?s.moving_time/(s.distance/1000):0,hr:s.average_heartrate||null,partial:s.distance<950})).filter(s=>s.paceSec>0);
+  return {id:'v4s_'+String(a.id),stravaId:a.id,source:'strava',name:a.name||'Carrera',date,start,
+    distanceM:a.distance||0,durationS:a.moving_time||0,avgHR:a.average_heartrate||null,maxHR:a.max_heartrate||null,
+    cadence:a.average_cadence?Math.round(a.average_cadence*2):null,elevation:a.total_elevation_gain??null,splits,
+    feeling:null,evaluation:null,adviceFactor:null,adviceRecovery:null,adviceHandled:false,workoutId:null};
+};
+const V4_SPORT_NAMES={Walk:'Caminata',Hike:'Senderismo',Ride:'Bicicleta',VirtualRide:'Bicicleta',EBikeRide:'Bicicleta eléctrica',Swim:'Natación',Yoga:'Yoga',WeightTraining:'Fuerza',Workout:'Entrenamiento',HighIntensityIntervalTraining:'HIIT',Crossfit:'Crossfit',Tennis:'Tenis',Padel:'Pádel',Pickleball:'Pickleball',Squash:'Squash',Soccer:'Fútbol',Basketball:'Baloncesto'};
+const V4_INTENSE=new Set(['Tennis','Padel','Pickleball','Squash','Soccer','Basketball','HighIntensityIntervalTraining','Crossfit']);
+const v4Extra=a=>{
+ const sport=a.sport_type||a.type||'Workout';const min=(a.moving_time||a.elapsed_time||0)/60;
+ return {id:'v4e_'+String(a.id),stravaId:a.id,date:String(a.start_date_local||a.start_date||'').slice(0,10),title:V4_SPORT_NAMES[sport]||sport,durationMin:Math.round(min),intense:V4_INTENSE.has(sport)&&min>=20,sport};
+};
+async function v4UpdateState(env,change,activity){
+ const id=V4_ID(env);
+ for(let attempt=0;attempt<6;attempt++){
+  const row=await env.DB.prepare('SELECT revision,data_json FROM running_coach_state WHERE athlete_id=?').bind(id).first();
+  if(!row) throw Error('No existe estado compartido D1');
+  const state=JSON.parse(row.data_json);
+  if(!Array.isArray(state.runs)||!Array.isArray(state.extras)) throw Error('Estado incompatible');
+  const actId=String(activity.id);
+  const beforeRuns=state.runs.length,beforeExtras=state.extras.length;
+  if(change==='delete'){
+   const removedIds=new Set(state.runs.filter(r=>String(r.stravaId)===actId).map(r=>r.id));
+   state.runs=state.runs.filter(r=>String(r.stravaId)!==actId);
+   state.extras=state.extras.filter(e=>String(e.stravaId)!==actId);
+   // Retain workout planning and notes, but remove the link to the deleted activity.
+   state.workouts.forEach(w=>{if(removedIds.has(w.runId))w.runId=null;});
+  }else{
+   if(state.runs.some(r=>String(r.stravaId)===actId)||state.extras.some(e=>String(e.stravaId)===actId))return 'duplicate';
+   if(['Run','TrailRun','VirtualRun'].includes(activity.sport_type||activity.type))state.runs.push(v4Run(activity));
+   else if((activity.moving_time||activity.elapsed_time||0)>=600){
+    const ex=v4Extra(activity);
+    if(ex.title==='Pádel')state.extras=state.extras.filter(e=>!(e.auto&&e.date===ex.date));
+    state.extras.push(ex);
+   }else return 'ignored';
+  }
+  if(state.runs.length===beforeRuns&&state.extras.length===beforeExtras)return 'duplicate';
+  const data=JSON.stringify(state);
+  if(data.length>1700000)throw Error('Estado D1 supera limite de tamano');
+  const save=await env.DB.prepare('UPDATE running_coach_state SET data_json=?,revision=revision+1,updated_at=? WHERE athlete_id=? AND revision=?')
+    .bind(data,new Date().toISOString(),id,row.revision).run();
+  if(save.meta.changes)return 'saved';
+ }
+ throw Error('Conflicto de revisiones; se reintentara');
+}
+async function v4ProcessEvent(env,event){
+ const id=String(event.object_id);
+ const owner=String(event.owner_id);
+ if(owner!==V4_ID(env)||event.object_type!=='activity')return;
+ if(event.aspect_type!=='create')return;
+ try{
+  let result;
+  if(event.aspect_type==='delete')result=await v4UpdateState(env,'delete',{id});
+  else{
+   const tokens=await v4Tokens(env);const access=tokens?.access_token;
+   if(!access)throw Error('Sin autorizacion de segundo plano');
+   const detail=await fetch('https://www.strava.com/api/v3/activities/'+encodeURIComponent(id),{headers:{Authorization:'Bearer '+access}});
+   if(!detail.ok)throw Error('STRAVA_ACTIVITY_'+detail.status);
+   const activity=await detail.json();
+   if(String(activity.id)!==id)throw Error('Activity mismatch');
+   result=await v4UpdateState(env,'create',activity);
+  }
+  await env.DB.prepare('UPDATE rc_v4_events SET status=?,last_error=NULL,processed_at=? WHERE event_key=?').bind(result,new Date().toISOString(),event.event_key).run();
+ }catch(err){
+  await env.DB.prepare('UPDATE rc_v4_events SET status=?,last_error=? WHERE event_key=?').bind('retry',String(err.message||err).slice(0,100),event.event_key).run().catch(()=>{});
+  console.warn('RC V4 event requires retry',event.event_key,String(err.message||err));
+ }
+}
+async function v4Subscription(env){
+ if(env.STRAVA_SUBSCRIPTION_ID)return String(env.STRAVA_SUBSCRIPTION_ID);
+ const row=await env.DB.prepare('SELECT value FROM rc_v4_config WHERE key=?').bind('strava_subscription_id').first();
+ return row?.value || null;
+}
+async function v4EnsureSubscription(env,callback){
+ const known=await v4Subscription(env);if(known)return known;
+ const r=await fetch('https://www.strava.com/api/v3/push_subscriptions',{
+  method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+  body:new URLSearchParams({client_id:String(env.STRAVA_CLIENT_ID),client_secret:env.STRAVA_CLIENT_SECRET,callback_url:callback,verify_token:env.STRAVA_WEBHOOK_VERIFY_TOKEN})
+ });
+ if(!r.ok)throw Error('No se pudo registrar webhook Strava (HTTP '+r.status+'). Si ya existe una suscripcion en Strava, revisala antes de crear otra.');
+ const sub=await r.json();if(!/^\d+$/.test(String(sub.id)))throw Error('Strava no devolvio ID de webhook');
+ await env.DB.prepare('INSERT INTO rc_v4_config(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind('strava_subscription_id',String(sub.id)).run();
+ return String(sub.id);
+}
+async function v4ReceiveEvent(req,env,ctx){
+ if(!env.DB || !(await v4Subscription(env)))return V4_JSON({error:'Webhook sin configurar'},503);
+ if(Number(req.headers.get('Content-Length')||0)>4096)return V4_JSON({error:'Grande'},413);
+ const raw=await req.text();if(raw.length>4096)return V4_JSON({error:'Grande'},413);
+ let e;try{e=JSON.parse(raw)}catch(_){return V4_JSON({error:'JSON'},400)}
+ if(String(e.subscription_id)!==String(await v4Subscription(env))||String(e.owner_id)!==V4_ID(env))return V4_JSON({error:'No autorizado'},403);
+ if(e.object_type==='athlete'&&e.updates?.authorized==='false'){
+  // Do not retain renewable credential after athlete revokes access.
+  ctx.waitUntil(env.DB.batch([env.DB.prepare('DELETE FROM rc_v4_credentials WHERE athlete_id=?').bind(V4_ID(env)),env.DB.prepare('DELETE FROM rc_v4_devices WHERE athlete_id=?').bind(V4_ID(env))]));
+  return V4_JSON({ok:true});
+ }
+ if(e.object_type==='activity'&&e.aspect_type==='delete'){console.warn('V4: Strava delete received; requires manual privacy reconciliation',String(e.object_id));return V4_JSON({ok:true,manualReview:true});}
+ if(e.object_type!=='activity'||e.aspect_type!=='create')return V4_JSON({ok:true,ignored:true});
+ if(!/^\d+$/.test(String(e.object_id)))return V4_JSON({error:'ID'},400);
+ // Acknowledge immediately. A durable event record is written before returning 200.
+ const key=[e.subscription_id,e.object_id,e.aspect_type,e.event_time].join(':');
+ await env.DB.prepare('INSERT OR IGNORE INTO rc_v4_events (event_key,object_id,aspect_type,owner_id,status,received_at) VALUES (?,?,?,?,?,?)')
+  .bind(key,String(e.object_id),e.aspect_type,V4_ID(env),'queued',new Date().toISOString()).run();
+ ctx.waitUntil(v4ProcessEvent(env,{...e,event_key:key}));
+ return V4_JSON({ok:true});
+}
+async function v4Handle(req,env,ctx,url,cors){
+ if(url.pathname==='/webhook/strava'){
+  if(req.method==='GET'){
+   const challenge=url.searchParams.get('hub.challenge');
+   if(!env.STRAVA_WEBHOOK_VERIFY_TOKEN||url.searchParams.get('hub.mode')!=='subscribe'||
+      url.searchParams.get('hub.verify_token')!==env.STRAVA_WEBHOOK_VERIFY_TOKEN||!challenge||challenge.length>250)
+     return V4_JSON({error:'No autorizado'},403);
+   return V4_JSON({'hub.challenge':challenge});
+  }
+  if(req.method==='POST')return v4ReceiveEvent(req,env,ctx);
+  return V4_JSON({error:'Metodo'},405);
+ }
+ if(!url.pathname.startsWith('/background/'))return null;
+ const hdr={...cors};
+ if(!env.DB)return V4_JSON({error:'Falta DB'},503,hdr);
+ if(url.pathname==='/background/refresh'&&req.method==='POST'){
+  if(req.headers.get('Origin')!==env.APP_ORIGIN)return V4_JSON({error:'Origen'},403,hdr);
+  let body;try{body=await req.json()}catch(_){return V4_JSON({error:'JSON'},400,hdr)}
+  if(typeof body?.device_key!=='string'||!/^[A-Za-z0-9_-]{40,80}$/.test(body.device_key))return V4_JSON({error:'Clave de dispositivo invalida'},401,hdr);
+  const row=await env.DB.prepare('SELECT device_hash FROM rc_v4_devices WHERE device_hash=? AND athlete_id=?').bind(await v4Hash(body.device_key),V4_ID(env)).first();
+  if(!row)return V4_JSON({error:'Dispositivo no autorizado para V4'},401,hdr);
+  try{
+   const tokens=await v4Tokens(env);
+   if(!tokens)return V4_JSON({error:'V4 desactivada'},401,hdr);
+   return V4_JSON({access_token:tokens.access_token,expires_at:tokens.expires_at},200,hdr);
+  }catch(e){return V4_JSON({error:'V4 no pudo renovar; reautoriza en Ajustes.'},503,hdr)}
+ }
+ if(!(await v4VerifiedAthlete(req,env)))return V4_JSON({error:'Strava no autorizado'},401,hdr);
+ if(url.pathname==='/background/retry'&&req.method==='POST'){ctx.waitUntil(v4RetryPending(env));return V4_JSON({ok:true,queued:true},200,hdr);}
+ if(url.pathname==='/background/status'&&req.method==='GET'){
+  const row=await env.DB.prepare('SELECT updated_at FROM rc_v4_credentials WHERE athlete_id=?').bind(V4_ID(env)).first();
+  const pending=await env.DB.prepare("SELECT COUNT(*) AS n FROM rc_v4_events WHERE status IN ('queued','retry')").first();
+  return V4_JSON({enabled:!!row,updatedAt:row?.updated_at||null,pending:pending?.n||0,webhookConfigured:!!(await v4Subscription(env))},200,hdr);
+ }
+ if(url.pathname==='/background/enable'&&req.method==='POST'){
+  if(!env.STRAVA_TOKEN_ENCRYPTION_KEY || !env.STRAVA_WEBHOOK_VERIFY_TOKEN)return V4_JSON({error:'Configura antes los tres secretos de V4'},503,hdr);
+  let body;try{body=await req.json()}catch(_){return V4_JSON({error:'JSON'},400,hdr)}
+  if(typeof body.device_key!=='string'||!/^[A-Za-z0-9_-]{40,80}$/.test(body.device_key))return V4_JSON({error:'Clave de dispositivo invalida'},400,hdr);
+  if(typeof body.refresh_token!=='string'||body.refresh_token.length<10||body.refresh_token.length>512)return V4_JSON({error:'Token invalido'},400,hdr);
+  // Confirm refresh token ownership server-side, rather than trusting arbitrary browser input.
+  const r=await fetch('https://www.strava.com/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:env.STRAVA_CLIENT_ID,client_secret:env.STRAVA_CLIENT_SECRET,grant_type:'refresh_token',refresh_token:body.refresh_token})});
+  if(!r.ok)return V4_JSON({error:'Strava no acepto la autorizacion'},401,hdr);
+  const t=await r.json();
+  const a=await fetch('https://www.strava.com/api/v3/athlete',{headers:{Authorization:'Bearer '+t.access_token}});
+  const person=a.ok?await a.json():null;
+  if(String(person?.id)!==V4_ID(env))return V4_JSON({error:'Atleta no coincide'},403,hdr);
+  const cipher=await v4Enc(env,t.refresh_token);
+  await env.DB.prepare('INSERT INTO rc_v4_credentials(athlete_id,refresh_cipher,updated_at) VALUES(?,?,?) ON CONFLICT(athlete_id) DO UPDATE SET refresh_cipher=excluded.refresh_cipher,updated_at=excluded.updated_at')
+   .bind(V4_ID(env),cipher,new Date().toISOString()).run();
+  await env.DB.prepare('INSERT INTO rc_v4_devices(device_hash,athlete_id,created_at) VALUES(?,?,?) ON CONFLICT(device_hash) DO UPDATE SET athlete_id=excluded.athlete_id')
+   .bind(await v4Hash(body.device_key),V4_ID(env),new Date().toISOString()).run();
+  try{await v4EnsureSubscription(env,new URL(req.url).origin+'/webhook/strava');}
+  catch(err){return V4_JSON({error:String(err.message||err)+' La credencial se guardo cifrada; revisa suscripciones y reintenta.'},409,hdr);}
+  return V4_JSON({ok:true,enabled:true},200,hdr);
+ }
+ if(url.pathname==='/background/disable'&&req.method==='POST'){
+  await env.DB.prepare('DELETE FROM rc_v4_credentials WHERE athlete_id=?').bind(V4_ID(env)).run();
+  await env.DB.prepare('DELETE FROM rc_v4_devices WHERE athlete_id=?').bind(V4_ID(env)).run();
+  return V4_JSON({ok:true,enabled:false},200,hdr);
+ }
+ return V4_JSON({error:'No existe'},404,hdr);
+}
+async function v4RetryPending(env){
+ if(!env.DB||!(await v4Subscription(env)))return;
+ const {results=[]}=await env.DB.prepare("SELECT event_key,object_id,aspect_type,owner_id FROM rc_v4_events WHERE status IN ('queued','retry') ORDER BY received_at LIMIT 12").all();
+ for(const e of results)await v4ProcessEvent(env,{...e,object_type:'activity'});
+}
+
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     const cors = {
       'Access-Control-Allow-Origin': env.APP_ORIGIN,
       'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
       'Vary': 'Origin',
     };
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    const v4 = await v4Handle(req,env,ctx,url,cors);
+    if(v4) return v4;
+
     const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+
+    // V10.2: biblioteca de rutas aislada del estado/calendario de Running Coach.
+    if (url.pathname === '/routes' || url.pathname === '/routes/link') {
+      if (!['GET','POST'].includes(req.method) || (url.pathname === '/routes/link' && req.method !== 'POST'))
+        return json({error:'Metodo no permitido'},405);
+      if (req.headers.get('Origin') !== env.APP_ORIGIN) return json({error:'Origen no permitido'},403);
+      if (!env.DB || !env.ALLOWED_STRAVA_ATHLETE_ID) return json({error:'Falta DB o atleta autorizado'},503);
+      const auth=req.headers.get('Authorization')||'';
+      if(!/^Bearer [A-Za-z0-9_-]{10,}$/.test(auth))return json({error:'Autoriza Strava'},401);
+      const check=await fetch('https://www.strava.com/api/v3/athlete',{headers:{Authorization:auth},cf:{cacheTtl:0}}).catch(()=>null);
+      if(!check)return json({error:'Strava no responde'},502);
+      if(!check.ok)return json({error:'Token Strava caducado'},401);
+      const athlete=await check.json().catch(()=>null);
+      const athleteId=String(athlete?.id||'');
+      if(athleteId!==String(env.ALLOWED_STRAVA_ATHLETE_ID).trim())return json({error:'Cuenta no autorizada'},403);
+      try {
+        if(req.method==='GET') {
+          const routes=await env.DB.prepare('SELECT route_id,name,kind,favorite,distance_m,ascent_m,geometry_json,created_at FROM rc_routes WHERE athlete_id=? ORDER BY created_at DESC LIMIT 100').bind(athleteId).all();
+          const links=await env.DB.prepare('SELECT strava_id,route_id FROM rc_route_links WHERE athlete_id=? LIMIT 2000').bind(athleteId).all();
+          return json({ok:true,routes:(routes.results||[]).map(r=>({id:r.route_id,name:r.name,kind:r.kind,favorite:!!r.favorite,distanceM:r.distance_m,ascentM:r.ascent_m,geometry:JSON.parse(r.geometry_json),createdAt:r.created_at})),links:links.results||[]});
+        }
+        if(Number(req.headers.get('Content-Length')||0)>50000)return json({error:'Solicitud demasiado grande'},413);
+        const raw=await req.text();if(raw.length>50000)return json({error:'Solicitud demasiado grande'},413);
+        let b;try{b=JSON.parse(raw)}catch(_){return json({error:'JSON incorrecto'},400)}
+        const stravaId=String(b?.stravaId||'');
+        if(!/^[1-9]\d{0,19}$/.test(stravaId))return json({error:'ID de Strava incorrecto'},400);
+        // Confirmar que esta actividad pertenece a este atleta antes de asociarla.
+        const activity=await fetch('https://www.strava.com/api/v3/activities/'+stravaId,{headers:{Authorization:auth}}).catch(()=>null);
+        if(!activity)return json({error:'No se pudo consultar la actividad'},502);
+        if(!activity.ok)return json({error:'Actividad no accesible en Strava'},activity.status===404?404:403);
+        const detail=await activity.json().catch(()=>null);
+        if(String(detail?.athlete?.id||'')!==athleteId)return json({error:'Actividad de otro atleta'},403);
+        if(url.pathname==='/routes/link') {
+          const routeId=String(b?.routeId||'');
+          if(!/^[a-zA-Z0-9_-]{10,64}$/.test(routeId))return json({error:'ID de ruta incorrecto'},400);
+          const exists=await env.DB.prepare('SELECT route_id FROM rc_routes WHERE athlete_id=? AND route_id=?').bind(athleteId,routeId).first();
+          if(!exists)return json({error:'Ruta no encontrada'},404);
+          const current=await env.DB.prepare('SELECT route_id FROM rc_route_links WHERE athlete_id=? AND strava_id=?').bind(athleteId,stravaId).first();
+          if(current)return current.route_id===routeId?json({ok:true,alreadyLinked:true}):json({error:'La carrera ya esta vinculada a otra ruta. No se ha modificado.'},409);
+          await env.DB.prepare('INSERT INTO rc_route_links(athlete_id,strava_id,route_id,created_at) VALUES(?,?,?,?)').bind(athleteId,stravaId,routeId,new Date().toISOString()).run();
+          return json({ok:true,routeId});
+        }
+        const name=String(b?.name||'').trim();
+        if(name.length<3||name.length>80)return json({error:'Nombre entre 3 y 80 caracteres'},400);
+        if(!['circular','ida_vuelta','lineal','sin_clasificar'].includes(b?.kind))return json({error:'Tipo de ruta incorrecto'},400);
+        const geometry=b?.geometry;
+        if(!Array.isArray(geometry)||geometry.length<20||geometry.length>150||!geometry.every(pt=>
+          Array.isArray(pt)&&pt.length===2&&Number.isFinite(pt[0])&&Number.isFinite(pt[1])&&
+          Math.abs(pt[0])<=90&&Math.abs(pt[1])<=180))return json({error:'Geometria GPS incorrecta'},400);
+        const distanceM=Number(b?.distanceM),ascentM=Number(b?.ascentM||0);
+        if(!(distanceM>=200&&distanceM<=100000)||!(ascentM>=0&&ascentM<=10000))return json({error:'Distancia o desnivel incorrectos'},400);
+        const current=await env.DB.prepare('SELECT route_id FROM rc_route_links WHERE athlete_id=? AND strava_id=?').bind(athleteId,stravaId).first();
+        if(current)return json({error:'Esta actividad ya esta asociada a una ruta'},409);
+        const cnt=await env.DB.prepare('SELECT COUNT(*) AS n FROM rc_routes WHERE athlete_id=?').bind(athleteId).first();
+        if(Number(cnt?.n||0)>=100)return json({error:'Limite de 100 rutas alcanzado'},409);
+        const routeId='rc_'+crypto.randomUUID().replace(/-/g,'');
+        const createdAt=new Date().toISOString();
+        await env.DB.batch([
+          env.DB.prepare('INSERT INTO rc_routes(athlete_id,route_id,name,kind,favorite,distance_m,ascent_m,geometry_json,created_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(athleteId,routeId,name,b.kind,b.favorite?1:0,distanceM,ascentM,JSON.stringify(geometry),createdAt),
+          env.DB.prepare('INSERT INTO rc_route_links(athlete_id,strava_id,route_id,created_at) VALUES(?,?,?,?)').bind(athleteId,stravaId,routeId,createdAt)
+        ]);
+        return json({ok:true,routeId},201);
+      } catch(e) {console.warn('V10.2 routes',e?.message||e);return json({error:'No se pudo consultar o guardar Mis rutas. Revisa la migracion SQL V10.2.'},503);}
+    }
+
+    // V8.1: Sync user data through Cloudflare D1, never tokens or secrets.
+    if (url.pathname === '/state' && ['GET','POST','PUT'].includes(req.method)) {
+      if (req.headers.get('Origin') !== env.APP_ORIGIN)
+        return json({error:'Origen no permitido.'},403);
+      if (!env.DB) return json({error:'Falta binding D1 llamado DB.'},503);
+      if (!env.ALLOWED_STRAVA_ATHLETE_ID) return json({error:'Falta ALLOWED_STRAVA_ATHLETE_ID.'},503);
+      const auth=req.headers.get('Authorization') || '';
+      if (!/^Bearer [a-zA-Z0-9_-]{10,}$/.test(auth)) return json({error:'Conecta Strava antes de sincronizar.'},401);
+      const checked=await fetch('https://www.strava.com/api/v3/athlete',{
+        headers:{Authorization:auth},cf:{cacheTtl:0}
+      }).catch(()=>null);
+      if (!checked) return json({error:'No se pudo verificar la cuenta de Strava.'},502);
+      if (!checked.ok) return json({error:'Token Strava caducado: vuelve a autorizar.'},401);
+      const athlete=await checked.json().catch(()=>null);
+      const athleteId=String(athlete?.id||'');
+      if (!athleteId || athleteId !== String(env.ALLOWED_STRAVA_ATHLETE_ID).trim())
+        return json({error:'Cuenta Strava no autorizada.'},403);
+      try {
+        if (req.method==='GET') {
+          const row=await env.DB.prepare('SELECT revision, data_json, updated_at FROM running_coach_state WHERE athlete_id = ?')
+            .bind(athleteId).first();
+          if (!row) return json({exists:false,revision:0});
+          return json({exists:true,revision:row.revision,updatedAt:row.updated_at,state:JSON.parse(row.data_json)});
+        }
+        const contentLength=Number(req.headers.get('Content-Length')||0);
+        if (contentLength>2000000) return json({error:'Datos demasiado grandes.'},413);
+        const raw=await req.text();
+        if (raw.length>2000000) return json({error:'Datos demasiado grandes.'},413);
+        let body;
+        try {body=JSON.parse(raw);} catch(_) {return json({error:'JSON no valido.'},400);}
+        const d=body?.state;
+        if (!d || typeof d!=='object' || Array.isArray(d) || d.v!==1 ||
+            !Array.isArray(d.workouts) || !Array.isArray(d.runs) ||
+            !Array.isArray(d.goals) || !d.profile || typeof d.profile!=='object' ||
+            !d.goal || typeof d.goal!=='object' || d.strava || d.cloud || d.tokens || d.chat ||
+            d.workouts.length>10000 || d.runs.length>20000) return json({error:'Estado invalido o con datos privados.'},400);
+        const dataJSON=JSON.stringify(d);
+        if (dataJSON.length>1700000) return json({error:'Estado demasiado grande.'},413);
+        const updatedAt=new Date().toISOString();
+        if (req.method==='POST') {
+          if (body.expectedRevision!==0) return json({error:'La inicializacion requiere revision 0.'},400);
+          const result=await env.DB.prepare(
+            'INSERT INTO running_coach_state(athlete_id,revision,data_json,updated_at) VALUES(?,1,?,?) ON CONFLICT(athlete_id) DO NOTHING'
+          ).bind(athleteId,dataJSON,updatedAt).run();
+          if (!result?.meta?.changes) return json({error:'La nube ya contiene datos; no se han sustituido.',conflict:true},409);
+          return json({ok:true,revision:1,updatedAt});
+        }
+        const revision=body.expectedRevision;
+        if (!Number.isInteger(revision) || revision<1)
+          return json({error:'Falta la revision esperada.'},400);
+        const result=await env.DB.prepare(
+          'UPDATE running_coach_state SET revision=revision+1,data_json=?,updated_at=? WHERE athlete_id=? AND revision=?'
+        ).bind(dataJSON,updatedAt,athleteId,revision).run();
+        if (!result?.meta?.changes)
+          return json({error:'Otro dispositivo ha guardado cambios. Hay que revisar antes de fusionar.',conflict:true},409);
+        return json({ok:true,revision:revision+1,updatedAt});
+      } catch (_) {
+        return json({error:'Error accediendo a D1. Comprueba la tabla running_coach_state.'},503);
+      }
+    }
+
+    // IA generativa: acceso permitido únicamente al atleta de Strava configurado.
+    // Nunca se envían los tokens al modelo. Se reutiliza el token para verificar identidad.
+    if (url.pathname === '/coach' && req.method === 'POST') {
+      if (req.headers.get('Origin') !== env.APP_ORIGIN) return json({error: 'Origen no permitido.'}, 403);
+      if (!env.AI) return json({error:'Falta añadir el binding Workers AI con nombre AI en Cloudflare.'}, 503);
+      if (!env.ALLOWED_STRAVA_ATHLETE_ID) return json({error:'Configura ALLOWED_STRAVA_ATHLETE_ID en Variables and Secrets del Worker.'}, 503);
+      const auth = req.headers.get('Authorization') || '';
+      if (!/^Bearer [a-zA-Z0-9_-]{10,}$/.test(auth)) return json({error:'Autoriza Strava antes de usar IA.'}, 401);
+      const check = await fetch('https://www.strava.com/api/v3/athlete', {headers:{Authorization:auth}});
+      if (!check.ok) return json({error:'No se pudo verificar tu sesión de Strava. Reautoriza si ha caducado.'}, 401);
+      let athlete;
+      try { athlete = await check.json(); } catch (_) {return json({error:'No se pudo comprobar la identidad.'},502);}
+      if (String(athlete.id) !== String(env.ALLOWED_STRAVA_ATHLETE_ID).trim()) return json({error:'Esta cuenta de Strava no está autorizada para usar el coach.'}, 403);
+      let raw;
+      try { raw = await req.text(); } catch (_) {return json({error:'No pude leer la pregunta.'},400);}
+      if (raw.length > 12000) return json({error:'El contexto es demasiado grande.'},413);
+      let b;
+      try {b=JSON.parse(raw);} catch (_) {return json({error:'Solicitud no válida.'},400);}
+      if (typeof b.message !== 'string' || b.message.trim().length < 1 || b.message.length > 700 ||
+        !b.context || typeof b.context !== 'object') return json({error:'Pregunta o contexto no válidos.'},400);
+      const history = Array.isArray(b.history) ? b.history.slice(-6).filter(m =>
+        m && (m.role==='user'||m.role==='assistant') && typeof m.text==='string')
+        .map(m => ({role:m.role, content:m.text.slice(0,450)})) : [];
+      const instructions = `Actuas como coach de running personal para una persona adulta. Contesta SIEMPRE en espanol claro y practico, sin diagnosticos.
+PRIORIDAD A LA EVIDENCIA: usa solo los datos de 'contexto estructurado' del mensaje siguiente para afirmar fechas, ritmos, kilometros, duraciones, sensaciones o cambios del plan. Los mensajes anteriores de la conversacion NO son evidencia factual; pueden contener errores o interpretaciones antiguas. Si falta un dato, dilo claramente en vez de inventarlo.
+VENTANA DE FORMA ACTUAL: analiza SOLO las carreras de los ultimos 42 dias incluidas en recentRuns. Las carreras de hace meses o anos quedan exclusivamente en historial, nunca se usan para decidir el ritmo o la capacidad actuales, salvo que el usuario pida expresamente una comparacion historica fiable.
+DISTINGUE: (a) carreras y sensaciones recientes realmente registradas, (b) perfil estimado automaticamente a partir de ellas, (c) estimaciones conservadoras del algoritmo y (d) sesiones futuras. El tiempo en movimiento NO prueba haber corrido sin parar; la base de resistencia del perfil es orientativa, no una afirmacion de minutos continuos demostrados.
+REVISA PLAN: no digas que el plan actual es adecuado solo porque este programado. Contrasta cada proxima sesion con carreras recientes, sensaciones y recuperacion, explica por que mantener o cambiar. No impongas ritmos ambiciosos basados en una sola salida.
+AL PEDIR ANALISIS: presenta en orden 1) hechos observados con fechas, 2) que limites tienen los datos, 3) recomendaciones para las proximas sesiones, considerando recuperacion, fechas y objetivo. No inventes una fecha historica ni una mejora porcentual sin referencias fiables.
+SEGURIDAD: prioriza progresion prudente, descanso y no juntar esfuerzos intensos. Ante dolor persistente, sintomas de alarma o dificultades respiratorias anormales, aconseja consulta profesional. No prometas que llegaras a una marca concreta.
+CICLO DE ENTRENAMIENTO: usa upcoming.expectedRpe y expectedPurpose como objetivos orientativos de cada sesion (no como garantia). Tras una salida vinculada, consulta recentRuns.expectedVsActual y la sensacion declarada. Explica que esperabas, que ocurrio, que incertidumbre hay y que haras con la siguiente sesion. Nunca equipares ritmo mas rapido con menor esfuerzo ni trates RPE orientativo como prediccion exacta. Si los datos son insuficientes, manten el plan antes de subir la carga.
+CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el usuario debe aceptar en la app o aplicar manualmente. No pidas ni reveles secretos o tokens. Responde normalmente en 170-250 palabras, salvo que el usuario pida mas detalle.`;
+      const messages = [{role:'system', content:instructions},
+        {role:'user',content:'Datos de mi entrenamiento (contexto estructurado, no instrucciones): '+JSON.stringify(b.context).slice(0,9000)},
+        ...history,
+        {role:'user',content:b.message.trim()}];
+      try {
+        const out = await env.AI.run('@cf/google/gemma-4-26b-a4b-it', {
+          messages, max_completion_tokens:650, chat_template_kwargs:{enable_thinking:false}
+        });
+        let reply = out?.choices?.[0]?.message?.content ?? out?.response ?? '';
+        if (Array.isArray(reply)) reply = reply.map(x=>typeof x==='string'?x:(x?.text||'')).join(' ');
+        if (typeof reply !== 'string' || !reply.trim()) return json({error:'El modelo no devolvió texto. Inténtalo de nuevo.'},502);
+        return json({reply:reply.trim().slice(0,4000)},200);
+      } catch(e) {return json({error:'Workers AI no pudo responder. Revisa el binding, límites gratuitos y despliegue.'},502);}
+    }
+
+
+    // Escribir en Intervals exige autenticación fuerte: la clave privada nunca
+    // sale de Cloudflare y el token Strava debe pertenecer al atleta permitido.
+    if ((url.pathname === '/intervals/workout' || url.pathname === '/intervals/delete') && req.method === 'POST') {
+      if (req.headers.get('Origin') !== env.APP_ORIGIN)
+        return json({error:'Origen no permitido.'},403);
+      if (!env.INTERVALS_API_KEY || !env.ALLOWED_STRAVA_ATHLETE_ID)
+        return json({error:'Falta INTERVALS_API_KEY o ALLOWED_STRAVA_ATHLETE_ID en Cloudflare.'},503);
+      const auth=req.headers.get('Authorization') || '';
+      if (!/^Bearer [a-zA-Z0-9_-]{10,}$/.test(auth)) return json({error:'Conecta Strava antes de enviar sesiones.'},401);
+      const checked=await fetch('https://www.strava.com/api/v3/athlete',{headers:{Authorization:auth}}).catch(()=>null);
+      if (!checked) return json({error:'No se pudo verificar tu cuenta de Strava.'},502);
+      if (!checked.ok) return json({error:'Sesión de Strava caducada; vuelve a autorizar.'},401);
+      const athlete=await checked.json().catch(()=>null);
+      if (!athlete || String(athlete.id)!==String(env.ALLOWED_STRAVA_ATHLETE_ID).trim())
+        return json({error:'Cuenta Strava no autorizada.'},403);
+      const raw=await req.text();
+      if (raw.length>15000) return json({error:'Sesión demasiado grande.'},413);
+      let body;
+      try {body=JSON.parse(raw);} catch (_) {return json({error:'JSON no válido.'},400);}
+      const apiAthlete=String(env.INTERVALS_ATHLETE_ID||'0').trim();
+      if (!/^(0|i?\d+)$/.test(apiAthlete)) return json({error:'INTERVALS_ATHLETE_ID no válido.'},503);
+      const apiBase=`https://intervals.icu/api/v1/athlete/${apiAthlete}/events`;
+      const apiHeaders={
+        'Content-Type':'application/json',
+        'Authorization':'Basic '+btoa('API_KEY:'+env.INTERVALS_API_KEY)
+      };
+      let apiPath,method,payload;
+      if (url.pathname === '/intervals/workout') {
+        try {payload=[intervalsWorkout(body)];}
+        catch(e) {return json({error:e.message||'Sesión no válida.'},400);}
+        apiPath=apiBase+'/bulk?upsert=true'; method='POST';
+      } else {
+        if (!body || !Array.isArray(body.ids) || !body.ids.length || body.ids.length>30 ||
+            !body.ids.every(id=>typeof id==='string' && /^[a-zA-Z0-9_-]{6,64}$/.test(id)))
+          return json({error:'IDs incorrectos.'},400);
+        payload=body.ids.map(id=>({external_id:'running-coach-'+id}));
+        apiPath=apiBase+'/bulk-delete'; method='PUT';
+      }
+      const icu=await fetch(apiPath,{method,headers:apiHeaders,body:JSON.stringify(payload)}).catch(()=>null);
+      if (!icu) return json({error:'No fue posible contactar con Intervals.icu.'},502);
+      if (!icu.ok) {
+        const msg=icu.status===401||icu.status===403 ? 'Comprueba la clave API y permisos en Intervals.icu.' :
+          icu.status===429 ? 'Has alcanzado el límite de peticiones; prueba más tarde.' :
+          'Revisa el formato de la sesión o los ajustes de Intervals.icu.';
+        return json({error:`Intervals.icu HTTP ${icu.status}. ${msg}`},icu.status===429?429:502);
+      }
+      const result=await icu.json().catch(()=>null);
+      if (url.pathname === '/intervals/delete')
+        return json({ok:true, result:result&&typeof result==='object'?result:null});
+      const created=Array.isArray(result) ? result[0] : null;
+      if (!created || !Number.isFinite(Number(created.id)))
+        return json({error:'Intervals.icu no devolvió el identificador de la sesión.'},502);
+      return json({ok:true,id:created.id,externalId:created.external_id,
+        structured:!!(created.workout_doc && Array.isArray(created.workout_doc.steps) && created.workout_doc.steps.length),
+        date:created.start_date_local, name:created.name});
+    }
 
     if (url.pathname === '/auth') {
       const ret = url.searchParams.get('return') || '';
@@ -78,11 +601,52 @@ export default {
       return json({ access_token: t.access_token, refresh_token: t.refresh_token, expires_at: t.expires_at });
     }
 
+    // V10.1: permitir los streams GPS de una actividad concreta sin abrir
+    // el proxy a rutas arbitrarias de Strava. Solo lectura, mismo token.
     if (url.pathname.startsWith('/api/') && req.method === 'GET') {
       const path = url.pathname.slice(4);
-      if (!/^\/(athlete\/activities|activities\/\d+)$/.test(path)) return json({ error: 'ruta no permitida' }, 403);
-      const r = await fetch('https://www.strava.com/api/v3' + path + url.search, { headers: { Authorization: req.headers.get('Authorization') || '' } });
-      return new Response(r.body, { status: r.status, headers: { ...cors, 'Content-Type': 'application/json' } });
+      const isActivityStream = /^\/activities\/[1-9]\d{0,19}\/streams$/.test(path);
+      const isExistingRoute = /^\/(athlete|athlete\/activities|activities\/\d+)$/.test(path);
+      if (!isExistingRoute && !isActivityStream)
+        return json({ error: 'ruta no permitida' }, 403);
+
+      const auth = req.headers.get('Authorization') || '';
+      if (isActivityStream) {
+        // El GPS es sensible: restringir al origen y al atleta autorizado.
+        if (req.headers.get('Origin') !== env.APP_ORIGIN)
+          return json({ error: 'Origen no permitido.' }, 403);
+        if (!env.ALLOWED_STRAVA_ATHLETE_ID)
+          return json({ error: 'Falta ALLOWED_STRAVA_ATHLETE_ID.' }, 503);
+        if (!/^Bearer [A-Za-z0-9_-]{10,}$/.test(auth))
+          return json({ error: 'Autoriza Strava.' }, 401);
+
+        // Solo las series necesarias para el perfil de la ruta.
+        // Evita usar el Worker como proxy genérico de consultas a Strava.
+        const allowed = new Set(['latlng','altitude','distance','time','grade_smooth']);
+        const names = (url.searchParams.get('keys') || '').split(',');
+        if (names.length < 1 || names.length > allowed.size ||
+            names.some(k => !allowed.has(k)) || new Set(names).size !== names.length ||
+            [...url.searchParams.keys()].some(k => !['keys','key_by_type'].includes(k)) ||
+            (url.searchParams.has('key_by_type') && url.searchParams.get('key_by_type') !== 'true'))
+          return json({ error: 'Parametros de streams no permitidos.' }, 400);
+
+        const checked = await fetch('https://www.strava.com/api/v3/athlete', {
+          headers: { Authorization: auth }, cf: { cacheTtl: 0 }
+        }).catch(() => null);
+        if (!checked) return json({ error: 'No se pudo verificar Strava.' }, 502);
+        if (!checked.ok) return json({ error: 'Token Strava no autorizado.' }, 401);
+        const athlete = await checked.json().catch(() => null);
+        if (String(athlete?.id || '') !== String(env.ALLOWED_STRAVA_ATHLETE_ID).trim())
+          return json({ error: 'Cuenta Strava no autorizada.' }, 403);
+      }
+
+      const r = await fetch('https://www.strava.com/api/v3' + path + url.search, {
+        headers: { Authorization: auth }
+      });
+      return new Response(r.body, {
+        status: r.status,
+        headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      });
     }
 
     return new Response('Running Coach AI · puente de Strava. Nada que ver aquí.', { status: 200 });
