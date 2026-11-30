@@ -356,7 +356,7 @@
         x.status = 'discarded';
         x.explanation = 'Sustituida por la carrera real de ese día.';
       });
-      avoidCrowding(run);
+      // V9.3: propuestas futuras solo bajo confirmacion (antes: avoidCrowding(run)).
     }
     run.planProcessed = true;
     return !!w;
@@ -550,6 +550,98 @@
       <div class="note" style="margin-top:10px">${esc(feelings)}</div>
       <div class="sub small">Lectura orientativa basada en registros de Strava y tus respuestas. ` +
         `No identifica automaticamente las pendientes ni cambia el calendario.</div></div>`;
+  }
+
+  /* --- V9.3: propuesta revisable, sin modificar datos al prepararla. --- */
+  const v93Clone = value => JSON.parse(JSON.stringify(value));
+  const v93Fingerprint = w => JSON.stringify({
+    id:w.id, date:w.date, status:w.status, title:w.title,
+    kind:w.kind, items:w.items, manual:!!w.manual
+  });
+
+  function v93Build(run) {
+    if (!run || !run.feeling) return {error:'Primero registra las sensaciones de esta carrera.'};
+    const today=R.today();
+    if (run.date < R.addDays(today,-14) || run.date > today)
+      return {error:'Solo preparamos propuestas para carreras de los ultimos 14 dias.'};
+    const candidate=S.workouts.filter(w => w.status==='planned' &&
+      w.date>=today && w.date>run.date && w.kind!=='carreraObjetivo')
+      .sort(byDate)[0];
+    if (!candidate) return {error:'No hay una sesion futura pendiente que revisar. El calendario queda como esta.'};
+    const f=run.feeling;
+    const pain=!!String(f.pain||'').trim();
+    const hard=Number(f.rpe)>=8 || Number(f.breathing)>=4 || Number(f.fatigue)>=4;
+    const long=!!(run.planned && Number(run.planned.durationS)>0 &&
+      Number(run.durationS)>Number(run.planned.durationS)*1.25);
+    // La propuesta nunca aumenta carga. En la quincena de la carrera, cautela extra.
+    const factor=pain?0.85:(hard||long)?0.90:1;
+    const reasons=[];
+    if (pain) reasons.push('Registraste molestias durante la carrera.');
+    if (hard) reasons.push('Declaraste esfuerzo, respiracion o fatiga elevados.');
+    if (long) reasons.push('La salida fue mas larga que la prevista.');
+    if (!reasons.length) reasons.push('No hay senales suficientes para justificar un cambio de carga.');
+    if (candidate.manual) reasons.push('Atencion: esta sesion ya esta marcada como editada o creada manualmente.');
+    const before=v93Clone(candidate);
+    const after=v93Clone(candidate);
+    if (factor<1) R.scale(after,factor,'Propuesta V9.3 revisada y aceptada por ti.');
+    const changed=JSON.stringify(before.items)!==JSON.stringify(after.items);
+    return {
+      runId:run.id, feelingHash:JSON.stringify(run.feeling),
+      workoutId:candidate.id, fingerprint:v93Fingerprint(candidate),
+      before,after,factor,changed,reason:reasons.join(' ')
+    };
+  }
+
+  function v93ButtonHtml(run) {
+    if (!run.feeling || run.date<R.addDays(R.today(),-14) || run.date>R.today()) return '';
+    return `<div class="card"><h2>V9.3 · Revisar el siguiente entrenamiento</h2>
+      <div class="sub">Prepara una comparacion antes/despues, sin modificar el calendario.</div>
+      <div class="btns"><button class="primary" data-act="v93-preview" data-id="${esc(run.id)}">Ver propuesta</button></div></div>`;
+  }
+
+  function v93ModalHtml(m) {
+    const p=m.proposal;
+    if (!p || p.error) return `<div class="top"><h3>V9.3 · Revision del plan</h3>
+      <button data-act="close">Cerrar</button></div><div class="card">${esc(p?.error||'Sin propuesta disponible.')}</div>`;
+    const before=p.before,after=p.after;
+    const mins=w=>R.totalMin(w.items||[]);
+    const kms=w=>R.distKm(w.items||[]);
+    const blockView=w=>`<div class="sub small" style="margin-top:5px">${esc(R.longDate(w.date))}</div>
+      <div class="row between"><span>Duracion</span><b>${fmtMin(mins(w))} min</b></div>
+      <div class="row between"><span>Distancia estimada</span><b>${R.fmtKm(kms(w))} km</b></div>
+      <div style="margin-top:8px">${blocksHtml(w.items||[])}</div>`;
+    return `<div class="top"><h3>V9.3 · Antes y despues</h3><button data-act="close">Cerrar</button></div>
+      <div class="card"><h2>${esc(before.title)}</h2><div class="note">${esc(p.reason)}</div>
+      <div class="sub small">Una sugerencia basada en tus sensaciones y duracion, no una orden de entrenar. Si hay molestias actuales, no la uses para forzar.</div></div>
+      <div class="card"><h2>Plan actual · Sin cambios</h2>${blockView(before)}</div>
+      <div class="card"><h2>Plan propuesto</h2>${blockView(after)}</div>
+      ${p.changed?`<div class="card"><div class="note warn">${before.manual?'Esta sesion ya habia sido editada o aprobada manualmente. Revisa cada bloque con especial atencion.':'Se reduciran solo los bloques que permita la regla de ajuste.'}</div>
+        <div class="sub small">La fecha no cambia. El resto del calendario tampoco. Antes de guardar se comprobara que el plan sigue siendo el mismo.</div>
+        <div class="btns"><button class="primary" data-act="v93-confirm">Aceptar y guardar este cambio</button><button data-act="close">Rechazar / cerrar</button></div></div>`:
+        '<div class="card"><b>Mantener el plan actual.</b><div class="sub">No hay ningun ajuste justificado o los bloques no admiten una reduccion. No se guardara nada.</div><div class="btns"><button data-act="close">Cerrar</button></div></div>'}`;
+  }
+
+  function v93Accept() {
+    const p=ui.modal?.type==='v93' && ui.modal.proposal;
+    if (!p || p.error || !p.changed) return;
+    if (window.RCACloud?.isLinked?.() && window.RCACloud.getStatus?.()!=='ok') {
+      toast('Primero sincroniza la nube. No se ha modificado nada.'); return;
+    }
+    const w=wkById(p.workoutId),r=runById(p.runId);
+    if (!w || !r || !r.feeling || JSON.stringify(r.feeling)!==p.feelingHash ||
+        w.status!=='planned' || v93Fingerprint(w)!==p.fingerprint) {
+      toast('El plan o las sensaciones han cambiado. Genera otra propuesta.');
+      ui.modal={type:'run',id:p.runId};return;
+    }
+    if (!confirm('¿Confirmas la sustitucion de los bloques de esta unica sesion? El resto del calendario no cambia.'))return;
+    w.items=v93Clone(p.after.items);
+    w.manual=true;
+    w.explanation='V9.3 aceptada por ti: '+p.reason;
+    r.adviceHandled=true;
+    r.coachAdviceApplied={workoutId:w.id,title:w.title,version:'9.3'};
+    save();
+    ui.modal={type:'wk',id:w.id};
+    toast('Propuesta aceptada y guardada. Comprueba la sincronizacion.');
   }
 
   function postRunReport(run) {
@@ -1136,6 +1228,7 @@
     if (m.type === 'msg') inner = top(esc(m.title)) + `<div class="card" style="white-space:pre-wrap">${esc(m.body)}</div>`;
     else if (m.type === 'goals') inner = top('Objetivos') + goalsHtml();
     else if (m.type === 'weekly') inner = top('Informe semanal') + weeklyReportHtml();
+    else if (m.type === 'v93') inner = v93ModalHtml(m);
     else if (m.type === 'wk') {
       const w = wkById(m.id); if (!w) return '';
       inner = top(esc(w.title)) + `<div class="card"><div class="sub">${R.KINDS[w.kind]} · ${R.longDate(w.date)}</div><div style="margin-top:4px">${wkSummary(w)}</div>${w.status !== 'planned' ? `<div class="sub" style="margin-top:4px">Estado: ${w.status === 'completed' ? 'completada' : w.status === 'skipped' ? 'no realizada' : 'descartada'}</div>` : ''}</div>
@@ -1160,7 +1253,7 @@
       const r = runById(m.id); if (!r) return '';
       const f = r.feeling || { rpe: 5, breathing: 2, fatigue: 2, pain: '', canContinue: true };
       const sp = (r.splits || []);
-      const nxt = !r.adviceHandled && r.evaluation && nextPlannedAfter(r.date);
+      const nxt = false; // V9.3: propuestas solo mediante previsualizacion y confirmacion.
       inner = top(new Date(r.start).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })) + `
       <div class="card"><div class="sub small">Fuente: ${r.source === 'strava' ? 'Strava' : 'manual'}${r.name ? ' · ' + esc(r.name) : ''}</div>
         <div class="stats" style="grid-template-columns:repeat(3,1fr);margin-top:8px"><div><b>${R.fmtKm(r.distanceM / 1000)}</b><span>km</span></div><div><b>${R.fmtDur(r.durationS)}</b><span>tiempo</span></div><div><b>${R.fmtPace(R.avgPace(r))}</b><span>min/km</span></div>
@@ -1170,6 +1263,7 @@
       ${outcomeHtml(r)}
       ${postRunReport(r)}
       ${v92Report(r)}
+      ${v93ButtonHtml(r)}
       <div class="card"><h2>Parciales por km</h2>${sp.length ? barChart(sp.map(s => ({ l: s.km, y: s.paceSec / 60 })), v => v.toFixed(1)) + sp.map(s => `<div class="row between small"><span>km ${s.km}${s.partial ? ' (parcial)' : ''}</span><span>${R.fmtPace(s.paceSec)} min/km${s.hr ? ' · ' + Math.round(s.hr) + ' lpm' : ''}</span></div>`).join('') : `<div class="sub">${r.stravaId ? 'Aún no cargados.' : 'No disponibles en carreras manuales.'}</div>${r.stravaId && S.strava.tokens ? `<div class="btns"><button data-act="load-splits" data-id="${r.id}">Cargar parciales</button></div>` : ''}`}</div>
       <div class="card"><h2>Sensaciones</h2>
         <label>Esfuerzo percibido: <b id="rpeV">${f.rpe}</b>/10</label><input type="range" min="1" max="10" id="fRpe" value="${f.rpe}" oninput="document.getElementById('rpeV').textContent=this.value">
@@ -1431,6 +1525,8 @@
       S.workouts.push(w); save(); ui.create = { text: '', kind: 'rodajeSuave', date: R.today(), preview: null }; toast('Sesión guardada'); openWk(w.id);
     },
     'run-open': d => { ui.modal = { type: 'run', id: d.id }; },
+    'v93-preview': d => { ui.modal = {type:'v93',proposal:v93Build(runById(d.id))}; },
+    'v93-confirm': () => v93Accept(),
     'run-add-open': () => { ui.modal = { type: 'runadd' }; },
     'run-add-save': () => {
       const km = parseFloat($('#rKm').value.replace(',', '.')), txt = $('#rDur').value.trim(), date = $('#rDate').value;
