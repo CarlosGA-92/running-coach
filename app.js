@@ -470,6 +470,167 @@
     lines.push('Este ajuste es orientativo y no sustituye tus sensaciones ni una valoración profesional ante molestias.');
     return lines;
   }
+
+  /* ---- V10.1: vista de rutas GPS. Solo lectura; no modifica D1. ---- */
+  const v101Cache = new Map();
+  let v101Map = null;
+  let v101MapNode = null;
+  let v101LeafletPromise = null;
+
+  function v101DistanceKm(a,b) {
+    const rad = n => Number(n)*Math.PI/180;
+    const dLat=rad(b[0]-a[0]), dLon=rad(b[1]-a[1]);
+    const h=Math.sin(dLat/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dLon/2)**2;
+    return 12742*Math.asin(Math.min(1,Math.sqrt(h)));
+  }
+  function v101ParseStream(raw,run) {
+    const s = raw?.streams || raw;
+    const coords=s?.latlng?.data,alt=s?.altitude?.data,dist=s?.distance?.data;
+    const time=s?.time?.data,grade=s?.grade_smooth?.data;
+    if (!Array.isArray(coords) || !Array.isArray(alt) || !Array.isArray(dist) ||
+        coords.length<2 || coords.length!==alt.length || coords.length!==dist.length)
+      throw new Error('Strava no devolvio puntos GPS, altitud y distancia compatibles.');
+    if (coords.length>100000) throw new Error('Demasiados puntos para representar la ruta.');
+    const points=[];
+    for (let i=0;i<coords.length;i++) {
+      const p=coords[i],lat=Number(p?.[0]),lon=Number(p?.[1]),m=Number(dist[i]),z=Number(alt[i]);
+      if (!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180||
+          !Number.isFinite(m)||m<0||!Number.isFinite(z)) continue;
+      if (points.length && m<points[points.length-1].m) continue;
+      points.push({lat,lon,m,z,t:Number(time?.[i])||0,grade:Number(grade?.[i])||0});
+    }
+    if (points.length<2) throw new Error('La carrera no contiene suficientes coordenadas validas.');
+    const samples=[];
+    const last=points[points.length-1].m;
+    for(let i=0;i<=120;i++) {
+      const target=last*i/120;
+      let lo=0,hi=points.length-1;
+      while(lo<hi){const mid=(lo+hi)>>1;if(points[mid].m<target)lo=mid+1;else hi=mid;}
+      const right=points[lo],left=points[Math.max(0,lo-1)];
+      const pct=right.m===left.m?0:(target-left.m)/(right.m-left.m);
+      samples.push({m:target,z:left.z+(right.z-left.z)*Math.max(0,Math.min(1,pct))});
+    }
+    // Perfil suavizado sobre 5 muestras (~200-300 m según la distancia).
+    const smoothed=samples.map((p,i)=>({m:p.m,z:samples.slice(Math.max(0,i-2),Math.min(samples.length,i+3)).reduce((n,x)=>n+x.z,0)/
+      (Math.min(samples.length,i+3)-Math.max(0,i-2))}));
+    const minZ=Math.min(...smoothed.map(p=>p.z)),maxZ=Math.max(...smoothed.map(p=>p.z));
+    const endsKm=v101DistanceKm([points[0].lat,points[0].lon],
+      [points[points.length-1].lat,points[points.length-1].lon]);
+    return {points,profile:smoothed,minZ,maxZ,endsKm,km:last/1000,
+      ascent:Number(run.elevation)||null};
+  }
+  function v101ElevationSvg(route) {
+    const a=route.profile,W=320,H=145,top=13,bottom=114;
+    const zMin=Math.floor((route.minZ-5)/10)*10,zMax=Math.ceil((route.maxZ+5)/10)*10;
+    const span=Math.max(10,zMax-zMin),total=Math.max(1,a[a.length-1].m);
+    const path=a.map((p,i)=>`${i?'L':'M'}${(p.m/total*W).toFixed(1)},${(bottom-(p.z-zMin)/span*(bottom-top)).toFixed(1)}`).join(' ');
+    const area=path+` L${W},${bottom} L0,${bottom} Z`;
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Perfil aproximado de elevacion" style="width:100%;height:auto">
+      <line x1="0" y1="${bottom}" x2="${W}" y2="${bottom}" stroke="currentColor" opacity=".15"/>
+      <path d="${area}" fill="#0d9488" fill-opacity=".13"/>
+      <path d="${path}" fill="none" stroke="#0d9488" stroke-width="2.5" stroke-linejoin="round"/>
+      <text x="3" y="10" font-size="10" fill="currentColor">${Math.round(route.maxZ)} m</text>
+      <text x="3" y="${bottom-4}" font-size="10" fill="currentColor">${Math.round(route.minZ)} m</text>
+      <text x="3" y="${H-3}" font-size="10" fill="currentColor">0 km</text>
+      <text x="${W-3}" y="${H-3}" font-size="10" text-anchor="end" fill="currentColor">${route.km.toFixed(2).replace('.',',')} km</text>
+    </svg>`;
+  }
+  function v101RouteSketch(route) {
+    // Fallback si los recursos del mapa no estan disponibles: dibujo geografico real, sin calles.
+    const pts=route.points, lats=pts.map(p=>p.lat),lons=pts.map(p=>p.lon);
+    const midLat=(Math.min(...lats)+Math.max(...lats))/2;
+    const cos=Math.cos(midLat*Math.PI/180);
+    const minX=Math.min(...lons)*cos,maxX=Math.max(...lons)*cos;
+    const minY=Math.min(...lats),maxY=Math.max(...lats);
+    const w=Math.max(.00001,maxX-minX),h=Math.max(.00001,maxY-minY);
+    const scale=Math.min(290/w,190/h),x0=(320-w*scale)/2,y0=(220-h*scale)/2;
+    const step=Math.max(1,Math.ceil(pts.length/650));
+    const data=pts.filter((_,i)=>i%step===0||i===pts.length-1);
+    const d=data.map((p,i)=>`${i?'L':'M'}${(x0+(p.lon*cos-minX)*scale).toFixed(1)},${(220-y0-(p.lat-minY)*scale).toFixed(1)}`).join(' ');
+    const first=data[0],last=data[data.length-1];
+    const dot=p=>`${(x0+(p.lon*cos-minX)*scale).toFixed(1)},${(220-y0-(p.lat-minY)*scale).toFixed(1)}`;
+    const [sx,sy]=dot(first).split(','),[ex,ey]=dot(last).split(',');
+    return `<svg viewBox="0 0 320 220" role="img" aria-label="Trazado geografico sin mapa de calles" style="width:100%;height:auto;background:var(--bg,#fafafa);border-radius:8px">
+      <path d="${d}" stroke="#0d9488" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="${sx}" cy="${sy}" r="5" fill="#16a34a" stroke="white" stroke-width="2"/>
+      <circle cx="${ex}" cy="${ey}" r="5" fill="#ef4444" stroke="white" stroke-width="2"/>
+    </svg>`;
+  }
+  function v101RouteModal(m) {
+    const r=runById(m.id),entry=v101Cache.get(m.id);
+    if(!r)return '<div class="card">Carrera no encontrada.</div>';
+    let body='<div class="card"><div class="sub">Obteniendo recorrido GPS de Strava...</div></div>';
+    if(entry?.error)body=`<div class="card"><div class="note warn">${esc(entry.error)}</div><button data-act="route-retry" data-id="${esc(m.id)}">Volver a intentar</button></div>`;
+    if(entry?.route){const route=entry.route;
+      body=`<div class="card"><h2>${esc(r.name||'Carrera')} · ${esc(r.date)}</h2>
+        <div class="stats"><div><b>${R.fmtKm(route.km)}</b><span>km GPS</span></div>
+        <div><b>${r.elevation!=null?Math.round(r.elevation)+' m':'–'}</b><span>desnivel + Strava</span></div>
+        <div><b>${route.points.length}</b><span>puntos GPS</span></div></div>
+        <div class="sub small" style="margin-top:8px">${route.endsKm<.25?'Inicio y final proximos (no implica necesariamente ruta circular).':'Inicio y final separados '+R.fmtKm(route.endsKm)+' km.'}</div></div>
+        <div class="card"><h2>Recorrido</h2><div id="v101-map" style="width:100%;height:280px;border-radius:10px;overflow:hidden">${v101RouteSketch(route)}</div>
+          <div class="sub small" id="v101-map-note">Vista de respaldo del trazado. Verde: inicio; rojo: final.</div></div>
+        <div class="card"><h2>Perfil de elevacion</h2>${v101ElevationSvg(route)}
+          <div class="sub small">Perfil suavizado para lectura visual. Las altitudes y pendientes GPS pueden tener ruido; no usamos este grafico para medir rampas con precision.</div></div>
+        <div class="note">V10.1: consulta temporal, sin guardar GPS en D1 ni cambiar el calendario. La biblioteca de favoritos llegara en el siguiente paso.</div>`;
+    }
+    return `<div class="top"><h3>V10.1 · Ver recorrido</h3><button data-act="close">Cerrar</button></div>${body}`;
+  }
+  async function v101LoadRoute(id,force=false) {
+    const r=runById(id);
+    if(!r?.stravaId){toast('Este recorrido no procede de Strava.');return;}
+    if(!force && v101Cache.get(id)?.route)return;
+    v101Cache.set(id,{loading:true});render();
+    try {
+      const sid=encodeURIComponent(String(r.stravaId));
+      const raw=await stravaFetch('/activities/'+sid+'/streams?keys=latlng,altitude,distance,grade_smooth,time&key_by_type=true');
+      v101Cache.set(id,{route:v101ParseStream(raw,r)});
+    } catch(e) {v101Cache.set(id,{error:String(e?.message||e)});}
+    if(ui.modal?.type==='route' && ui.modal.id===id)render();
+  }
+  function v101LoadLeaflet() {
+    if(window.L?.map)return Promise.resolve(window.L);
+    if(v101LeafletPromise)return v101LeafletPromise;
+    v101LeafletPromise=new Promise((resolve,reject)=>{
+      const css=document.createElement('link');css.rel='stylesheet';
+      css.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';document.head.appendChild(css);
+      const script=document.createElement('script');
+      script.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      script.onload=()=>window.L?.map?resolve(window.L):reject(new Error('Leaflet no disponible'));
+      script.onerror=()=>reject(new Error('No se pudo cargar el mapa de calles'));
+      document.head.appendChild(script);
+    }).catch(e=>{v101LeafletPromise=null;throw e;});
+    return v101LeafletPromise;
+  }
+  async function v101MountMap() {
+    if(ui.modal?.type!=='route')return;
+    const id=ui.modal.id,route=v101Cache.get(id)?.route;
+    const target=document.getElementById('v101-map');
+    if(!target||!route)return;
+    if(v101Map && v101MapNode===target)return;
+    if(v101Map){v101Map.remove();v101Map=null;v101MapNode=null;}
+    try {
+      const L=await v101LoadLeaflet();
+      if(ui.modal?.type!=='route'||ui.modal.id!==id||!target.isConnected)return;
+      target.innerHTML='';
+      const map=L.map(target,{scrollWheelZoom:false,zoomControl:true});
+      v101Map=map;v101MapNode=target;
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
+        attribution:'&copy; OpenStreetMap contributors',maxZoom:19
+      }).addTo(map);
+      const coords=route.points.map(p=>[p.lat,p.lon]);
+      const line=L.polyline(coords,{color:'#0d9488',weight:4}).addTo(map);
+      L.circleMarker(coords[0],{radius:6,color:'#fff',weight:2,fillColor:'#16a34a',fillOpacity:1}).addTo(map);
+      L.circleMarker(coords[coords.length-1],{radius:6,color:'#fff',weight:2,fillColor:'#ef4444',fillOpacity:1}).addTo(map);
+      map.fitBounds(line.getBounds(),{padding:[18,18]});
+      const note=document.getElementById('v101-map-note');
+      if(note)note.textContent='Mapa OpenStreetMap. Verde: inicio; rojo: final. Usa los controles para ampliar.';
+      setTimeout(()=>{if(target.isConnected)map.invalidateSize();},100);
+    } catch (_) {
+      const note=document.getElementById('v101-map-note');
+      if(note)note.textContent='No se pudo cargar el mapa de calles. Se muestra el trazado GPS sin fondo cartografico.';
+    }
+  }
+
   /* ---- V9.2: analisis postentrenamiento basado en datos observados ----
      No interpreta frecuencia cardiaca aislada como esfuerzo ni modifica el plan. */
   function v92Metrics(run) {
@@ -745,6 +906,7 @@
     $('#modal-root').innerHTML = ui.modal ? vModal() : '';
     if (ui.tab === 'coach') { const c = $('#chatEnd'); if (c) c.scrollIntoView({ block: 'end' }); }
     if (window.RCACloud && window.RCACloud.renderPanel) window.RCACloud.renderPanel();
+    if (ui.modal?.type==='route') setTimeout(v101MountMap,0);
   }
   function tabbar() {
     const t = [['home', '🏠', 'Inicio'], ['cal', '📅', 'Calendario'], ['train', '🏃', 'Entrenar'], ['prog', '📈', 'Progreso'], ['coach', '💬', 'Coach']];
@@ -1300,6 +1462,7 @@
     else if (m.type === 'goals') inner = top('Objetivos') + goalsHtml();
     else if (m.type === 'weekly') inner = top('Informe semanal') + weeklyReportHtml();
     else if (m.type === 'v93') inner = v93ModalHtml(m);
+    else if (m.type === 'route') inner = v101RouteModal(m);
     else if (m.type === 'wk') {
       const w = wkById(m.id); if (!w) return '';
       inner = top(esc(w.title)) + `<div class="card"><div class="sub">${R.KINDS[w.kind]} · ${R.longDate(w.date)}</div><div style="margin-top:4px">${wkSummary(w)}</div>${w.status !== 'planned' ? `<div class="sub" style="margin-top:4px">Estado: ${w.status === 'completed' ? 'completada' : w.status === 'skipped' ? 'no realizada' : 'descartada'}</div>` : ''}</div>
@@ -1334,7 +1497,8 @@
       ${outcomeHtml(r)}
       ${postRunReport(r)}
       ${v92Report(r)}
-      ${v93ButtonHtml(r)}
+       ${v93ButtonHtml(r)}
+       ${r.stravaId?`<div class="card"><h2>V10.1 · Tu recorrido</h2><div class="sub">Mapa GPS y perfil de elevacion (solo lectura).</div><div class="btns"><button class="primary" data-act="route-open" data-id="${esc(r.id)}">Ver recorrido</button></div></div>`:''}
       <div class="card"><h2>Parciales por km</h2>${sp.length ? barChart(sp.map(s => ({ l: s.km, y: s.paceSec / 60 })), v => v.toFixed(1)) + sp.map(s => `<div class="row between small"><span>km ${s.km}${s.partial ? ' (parcial)' : ''}</span><span>${R.fmtPace(s.paceSec)} min/km${s.hr ? ' · ' + Math.round(s.hr) + ' lpm' : ''}</span></div>`).join('') : `<div class="sub">${r.stravaId ? 'Aún no cargados.' : 'No disponibles en carreras manuales.'}</div>${r.stravaId && S.strava.tokens ? `<div class="btns"><button data-act="load-splits" data-id="${r.id}">Cargar parciales</button></div>` : ''}`}</div>
       <div class="card"><h2>Sensaciones</h2>
         <label>Esfuerzo percibido: <b id="rpeV">${f.rpe}</b>/10</label><input type="range" min="1" max="10" id="fRpe" value="${f.rpe}" oninput="document.getElementById('rpeV').textContent=this.value">
@@ -1596,6 +1760,8 @@
       S.workouts.push(w); save(); ui.create = { text: '', kind: 'rodajeSuave', date: R.today(), preview: null }; toast('Sesión guardada'); openWk(w.id);
     },
     'run-open': d => { ui.modal = { type: 'run', id: d.id }; },
+    'route-open': d => { ui.modal={type:'route',id:d.id}; if(!v101Cache.get(d.id)?.route) v101LoadRoute(d.id); },
+    'route-retry': d => { v101LoadRoute(d.id,true); },
     'v931-title': d => v931ConfirmTitleRepair(d.id),
     'v93-preview': d => { ui.modal = {type:'v93',proposal:v93Build(runById(d.id))}; },
     'v93-confirm': () => v93Accept(),
