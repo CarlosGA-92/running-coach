@@ -471,6 +471,100 @@
     return lines;
   }
 
+  /* ---- V10.2: biblioteca D1 independiente; asociaciones solo con confirmacion ---- */
+  const v102={routes:[],links:[],loaded:false,loading:false,error:'',busy:false};
+  async function v102Request(path,body) {
+    const token=await ensureStravaToken();
+    const res=await fetch(workerBase()+path,{
+      method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},
+      ...(body?{body:JSON.stringify(body)}:{})
+    });
+    const data=await res.json().catch(()=>({error:'El Worker no devolvio JSON'}));
+    if(!res.ok||!data.ok)throw new Error(data.error||('HTTP '+res.status));
+    return data;
+  }
+  async function v102Refresh(force=false) {
+    if(v102.loading||(v102.loaded&&!force))return;
+    v102.loading=true;v102.error='';render();
+    try {const d=await v102Request('/routes');v102.routes=d.routes||[];v102.links=d.links||[];v102.loaded=true;}
+    catch(e){v102.error=String(e?.message||e);}
+    v102.loading=false;render();
+  }
+  const v102LinkFor = r => v102.links.find(x=>String(x.strava_id)===String(r?.stravaId));
+  function v102Resample(points,n=100) {
+    const out=[],max=points.length-1;
+    for(let i=0;i<n;i++){
+      const at=i*max/(n-1),lo=Math.floor(at),hi=Math.min(max,lo+1),f=at-lo;
+      out.push([points[lo].lat+(points[hi].lat-points[lo].lat)*f,points[lo].lon+(points[hi].lon-points[lo].lon)*f]);
+    }
+    return out;
+  }
+  function v102Meters(a,b){return v101DistanceKm(a,b)*1000;}
+  function v102Compare(route,existing) {
+    const current=v102Resample(route.points),old=existing.geometry;
+    const delta=Math.abs(route.km*1000-existing.distanceM);
+    if(delta>Math.max(150,existing.distanceM*.05))return {score:0,kind:'different'};
+    const near=(a,b)=>a.reduce((n,p)=>n+(b.some(q=>v102Meters(p,q)<=40)?1:0),0)/a.length;
+    const overlap=Math.min(near(current,old),near(old,current));
+    const start=current[0],end=current.at(-1),oldStart=old[0],oldEnd=old.at(-1);
+    const forward=v102Meters(start,oldStart)<=100&&v102Meters(end,oldEnd)<=100;
+    const reversed=v102Meters(start,oldEnd)<=100&&v102Meters(end,oldStart)<=100;
+    const score=Math.round(overlap*100);
+    return {score:forward||reversed?score:0,kind:reversed&&!forward?'inverso':'normal'};
+  }
+  function v102Matches(route){return v102.routes.map(r=>({...v102Compare(route,r),ref:r})).filter(x=>x.score>=70).sort((a,b)=>b.score-a.score);}
+  function v102SavePanel(id,route){
+    const run=runById(id),linked=v102LinkFor(run);
+    if(linked){const target=v102.routes.find(r=>r.id===linked.route_id);return `<div class="card"><h2>Mis rutas</h2><div class="note good">Carrera vinculada a ${esc(target?.name||'una ruta guardada')}.</div></div>`;}
+    if(!v102.loaded)return `<div class="card"><h2>Mis rutas</h2><button data-act="routes-load">${v102.loading?'Consultando biblioteca…':'Comprobar rutas guardadas'}</button>${v102.error?`<div class="note warn">${esc(v102.error)}</div>`:''}</div>`;
+    const matches=v102Matches(route);
+    return `<div class="card"><h2>V10.2 · Guardar en Mis rutas</h2>
+      <div class="sub small">Comparacion GPS orientativa: tolerancia de 40 m, distancia del 5 % o 150 m, inicio/final hasta 100 m. Nunca asociamos rutas automaticamente.</div>
+      ${matches.map(x=>`<div class="item"><div class="grow"><b>${esc(x.ref.name)}</b><div class="sub small">Coincidencia aproximada ${x.score}%${x.kind==='inverso'?' · sentido contrario':''} · ${x.score>=90?'alta':'revisar'}</div></div><button data-act="route-associate" data-id="${esc(id)}" data-route="${esc(x.ref.id)}" ${v102.busy?'disabled':''}>Asociar</button></div>`).join('')}
+      ${matches.length?' <div class="sub small">Si es una variante larga o diferente, guárdala como ruta nueva.</div>':''}
+      <label>Nombre de nueva ruta</label><input id="v102-name" maxlength="80" placeholder="Ej.: Circular suave del barrio" value="">
+      <label>Tipo de recorrido</label><select id="v102-kind"><option value="sin_clasificar">Sin clasificar</option><option value="circular">Circular</option><option value="ida_vuelta">Ida y vuelta</option><option value="lineal">Lineal</option></select>
+      <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="v102-fav"> Marcar como favorita</label>
+      <div class="note warn">Se guardara en tu D1 el recorrido reducido a 100 coordenadas GPS; puede revelar lugares que frecuentas. No se publicara como ruta compartida.</div>
+      <div class="btns"><button class="primary" data-act="route-save-new" data-id="${esc(id)}" ${v102.busy?'disabled':''}>Guardar nueva ruta</button></div>
+    </div>`;
+  }
+  function v102Library(){
+    if(!v102.loaded) return `<div class="card"><h2>Mis rutas</h2><div class="sub">Biblioteca independiente del calendario, sincronizada con D1.</div><button class="primary" data-act="routes-load">${v102.loading?'Cargando…':'Cargar mis rutas'}</button>${v102.error?`<div class="note warn">${esc(v102.error)}</div>`:''}</div>`;
+    return `<div class="card"><h2>Mis rutas · ${v102.routes.length}</h2><div class="sub small">Cada carrera se asocia tras tu confirmacion; otras carreras parecidas no se vinculan solas.</div>
+      <div class="btns"><button data-act="routes-refresh">Actualizar desde la nube</button></div></div>
+      ${v102.routes.length?v102.routes.map(x=>{
+        const count=v102.links.filter(l=>l.route_id===x.id).length;
+        return `<div class="card"><h3>${x.favorite?'★ ':''}${esc(x.name)}</h3><div class="sub">${R.fmtKm(x.distanceM/1000)} km · +${Math.round(x.ascentM)} m · ${esc(({'circular':'Circular','ida_vuelta':'Ida y vuelta','lineal':'Lineal','sin_clasificar':'Sin clasificar'})[x.kind]||x.kind)}</div><div class="sub small">${count} carrera(s) asociada(s)</div></div>`;
+      }).join(''):'<div class="card sub">Todavia no tienes rutas guardadas. Abre una carrera de Strava y pulsa «Ver recorrido».</div>'}`;
+  }
+  async function v102Save(id,existingId=null){
+    const run=runById(id),route=v101Cache.get(id)?.route;
+    if(!run?.stravaId||!route||v102.busy)return;
+    if(v102LinkFor(run)){toast('Esta carrera ya tiene una ruta asignada');return;}
+    const entry=existingId&&v102.routes.find(x=>x.id===existingId);
+    if(existingId&&!entry){toast('Ruta no encontrada; actualiza la biblioteca');return;}
+    if(entry){
+      const cmp=v102Compare(route,entry);
+      if(!confirm(`¿Asociar la carrera con «${entry.name}»?\nCoincidencia aproximada: ${cmp.score}%.\nNo se modificara el calendario.`))return;
+    } else {
+      const name=document.getElementById('v102-name')?.value.trim()||'';
+      if(name.length<3||name.length>80){toast('Escribe un nombre entre 3 y 80 caracteres');return;}
+      const duplicate=v102Matches(route).find(x=>x.score>=90);
+      if(duplicate&&!confirm(`Ya existe «${duplicate.ref.name}» con coincidencia ${duplicate.score}%. ¿Guardar otra ruta distinta igualmente?`))return;
+      if(!confirm(`¿Guardar «${name}» en tu nube D1 con 100 puntos GPS? Los puntos pueden revelar lugares habituales.`))return;
+    }
+    if(!entry){v102.pendingName=document.getElementById('v102-name')?.value.trim();v102.pendingKind=document.getElementById('v102-kind')?.value;v102.pendingFav=document.getElementById('v102-fav')?.checked;}
+    v102.busy=true;render();
+    try {
+      const data=entry
+        ?await v102Request('/routes/link',{stravaId:run.stravaId,routeId:entry.id})
+        :await v102Request('/routes',{stravaId:run.stravaId,name:v102.pendingName,kind:v102.pendingKind||'sin_clasificar',favorite:!!v102.pendingFav,distanceM:Math.round(route.km*1000),ascentM:Math.max(0,Number(run.elevation)||0),geometry:v102Resample(route.points)});
+      if(!data.ok)throw new Error('No se guardo');
+      v102.loaded=false;v102.busy=false;await v102Refresh(true);toast('Ruta guardada y sincronizada');
+    }catch(e){v102.busy=false;toast('Mis rutas: '+String(e.message||e));render();}
+  }
+
   /* ---- V10.1: vista de rutas GPS. Solo lectura; no modifica D1. ---- */
   const v101Cache = new Map();
   let v101Map = null;
@@ -571,9 +665,9 @@
           <div class="sub small" id="v101-map-note">Vista de respaldo del trazado. Verde: inicio; rojo: final.</div></div>
         <div class="card"><h2>Perfil de elevacion</h2>${v101ElevationSvg(route)}
           <div class="sub small">Perfil suavizado para lectura visual. Las altitudes y pendientes GPS pueden tener ruido; no usamos este grafico para medir rampas con precision.</div></div>
-        <div class="note">V10.1: consulta temporal, sin guardar GPS en D1 ni cambiar el calendario. La biblioteca de favoritos llegara en el siguiente paso.</div>`;
+        ${v102SavePanel(m.id,route)}`;
     }
-    return `<div class="top"><h3>V10.1 · Ver recorrido</h3><button data-act="close">Cerrar</button></div>${body}`;
+    return `<div class="top"><h3>V10.2 · Ver recorrido</h3><button data-act="close">Cerrar</button></div>${body}`;
   }
   async function v101LoadRoute(id,force=false) {
     const r=runById(id);
@@ -1272,8 +1366,9 @@
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" class="chartwrap">${bars.map((b, i) => { const h = b.y / mx * (H - pb - 14); return `<rect x="${pl + i * bw + 3}" y="${H - pb - h}" width="${Math.max(bw - 6, 3)}" height="${h}" rx="3" fill="var(--accent)"/><text x="${pl + i * bw + bw / 2}" y="${H - 5}" text-anchor="middle">${b.l}</text>`; }).join('')}<text x="2" y="14">${fmt(mx)}</text></svg>`;
   }
   function vProg() {
-    const segs = [['runs', 'Carreras'], ['weight', 'Peso'], ['act', 'Actividad'], ['pred', 'Previsión']];
+    const segs = [['runs', 'Carreras'], ['routes', 'Mis rutas'], ['weight', 'Peso'], ['act', 'Actividad'], ['pred', 'Previsión']];
     const bar = `<div class="seg">${segs.map(([k, l]) => `<button data-act="pseg" data-k="${k}" class="${ui.pseg === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    if (ui.pseg === 'routes') return `<h1>Progreso</h1>${bar}${v102Library()}`;
     if (ui.pseg === 'weight') return `<h1>Progreso</h1>${bar}${vWeight()}`;
     if (ui.pseg === 'act') return `<h1>Progreso</h1>${bar}${vActivity()}`;
     if (ui.pseg === 'pred') return `<h1>Progreso</h1>${bar}${vPred()}`;
@@ -1760,8 +1855,12 @@
       S.workouts.push(w); save(); ui.create = { text: '', kind: 'rodajeSuave', date: R.today(), preview: null }; toast('Sesión guardada'); openWk(w.id);
     },
     'run-open': d => { ui.modal = { type: 'run', id: d.id }; },
-    'route-open': d => { ui.modal={type:'route',id:d.id}; if(!v101Cache.get(d.id)?.route) v101LoadRoute(d.id); },
+    'route-open': d => { ui.modal={type:'route',id:d.id}; if(!v101Cache.get(d.id)?.route) v101LoadRoute(d.id); if(!v102.loaded)v102Refresh(); },
     'route-retry': d => { v101LoadRoute(d.id,true); },
+    'routes-load': () => v102Refresh(true),
+    'routes-refresh': () => v102Refresh(true),
+    'route-associate': d => v102Save(d.id,d.route),
+    'route-save-new': d => v102Save(d.id),
     'v931-title': d => v931ConfirmTitleRepair(d.id),
     'v93-preview': d => { ui.modal = {type:'v93',proposal:v93Build(runById(d.id))}; },
     'v93-confirm': () => v93Accept(),
