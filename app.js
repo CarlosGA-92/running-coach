@@ -559,6 +559,58 @@
     kind:w.kind, items:w.items, manual:!!w.manual
   });
 
+  /* V9.3.1: el titulo debe describir los bloques reales.
+     Nunca editamos el calendario de forma silenciosa. */
+  function v931Number(n) {
+    return String(Math.round(Number(n)*10)/10).replace('.',',');
+  }
+  function v931PrimaryInterval(w) {
+    for (const item of w.items||[]) {
+      if (item.t==='r' && Number(item.reps)>0) {
+        const effort=(item.items||[]).find(b=>
+          b.kind==='carrera' || b.kind==='correr' || b.kind==='running'
+        ) || (item.items||[]).find(b=>b.kind!=='caminar') || item.items?.[0];
+        if (effort && Number(effort.min)>0) return {reps:Number(item.reps),min:Number(effort.min)};
+      }
+    }
+    return null;
+  }
+  function v931TitleFromBlocks(w, oldW=null) {
+    let title=String(w.title||'').trim();
+    const current=v931PrimaryInterval(w);
+    const previous=oldW && v931PrimaryInterval(oldW);
+    if (current) {
+      const pattern=/(\d+)\s*([x×])\s*(\d+(?:[.,]\d+)?)(\s*(?:min(?:utos?)?|['’′])?)/i;
+      const found=title.match(pattern);
+      if (found && Number(found[1])===current.reps) {
+        const shown=Number(found[3].replace(',','.'));
+        if (!previous || Math.abs(shown-previous.min)<0.11 || Math.abs(shown-current.min)<0.11) {
+          return title.replace(pattern, (_, reps, x, mins, suffix)=>
+            reps+x+v931Number(current.min)+suffix
+          );
+        }
+      }
+      const duration=title.match(/(intervalos?\s+de\s+)(\d+(?:[.,]\d+)?)(\s*(?:min(?:utos?)?|['’′]))/i);
+      if (duration && (!previous || Math.abs(Number(duration[2].replace(',','.'))-previous.min)<0.11)) {
+        return title.replace(duration[0], duration[1]+v931Number(current.min)+duration[3]);
+      }
+    }
+    const totalOld=oldW && R.totalMin(oldW.items||[]);
+    const totalNow=R.totalMin(w.items||[]);
+    const generic=title.match(/\b(\d+(?:[.,]\d+)?)\s*(min(?:utos?)?)\b/i);
+    if (generic && (!oldW || Math.abs(Number(generic[1].replace(',','.'))-totalOld)<0.11)) {
+      return title.replace(generic[0],v931Number(totalNow)+' '+generic[2]);
+    }
+    if (oldW && title===String(oldW.title||'') && JSON.stringify(w.items)!==JSON.stringify(oldW.items)) {
+      return (R.KINDS[w.kind]||'Entrenamiento')+' · '+v931Number(totalNow)+' min';
+    }
+    return title;
+  }
+  function v931RepairTitle(w) {
+    const proposed=v931TitleFromBlocks(w);
+    return proposed!==String(w.title||'').trim()?proposed:null;
+  }
+
   function v93Build(run) {
     if (!run || !run.feeling) return {error:'Primero registra las sensaciones de esta carrera.'};
     const today=R.today();
@@ -584,7 +636,8 @@
     const before=v93Clone(candidate);
     const after=v93Clone(candidate);
     if (factor<1) R.scale(after,factor,'Propuesta V9.3 revisada y aceptada por ti.');
-    const changed=JSON.stringify(before.items)!==JSON.stringify(after.items);
+    after.title=v931TitleFromBlocks(after,before);
+    const changed=JSON.stringify(before.items)!==JSON.stringify(after.items) || before.title!==after.title;
     return {
       runId:run.id, feelingHash:JSON.stringify(run.feeling),
       workoutId:candidate.id, fingerprint:v93Fingerprint(candidate),
@@ -613,8 +666,8 @@
     return `<div class="top"><h3>V9.3 · Antes y despues</h3><button data-act="close">Cerrar</button></div>
       <div class="card"><h2>${esc(before.title)}</h2><div class="note">${esc(p.reason)}</div>
       <div class="sub small">Una sugerencia basada en tus sensaciones y duracion, no una orden de entrenar. Si hay molestias actuales, no la uses para forzar.</div></div>
-      <div class="card"><h2>Plan actual · Sin cambios</h2>${blockView(before)}</div>
-      <div class="card"><h2>Plan propuesto</h2>${blockView(after)}</div>
+      <div class="card"><h2>Plan actual · Sin cambios</h2><h3>${esc(before.title)}</h3>${blockView(before)}</div>
+      <div class="card"><h2>Plan propuesto</h2><h3>${esc(after.title)}</h3>${blockView(after)}</div>
       ${p.changed?`<div class="card"><div class="note warn">${before.manual?'Esta sesion ya habia sido editada o aprobada manualmente. Revisa cada bloque con especial atencion.':'Se reduciran solo los bloques que permita la regla de ajuste.'}</div>
         <div class="sub small">La fecha no cambia. El resto del calendario tampoco. Antes de guardar se comprobara que el plan sigue siendo el mismo.</div>
         <div class="btns"><button class="primary" data-act="v93-confirm">Aceptar y guardar este cambio</button><button data-act="close">Rechazar / cerrar</button></div></div>`:
@@ -635,6 +688,7 @@
     }
     if (!confirm('¿Confirmas la sustitucion de los bloques de esta unica sesion? El resto del calendario no cambia.'))return;
     w.items=v93Clone(p.after.items);
+    w.title=p.after.title;
     w.manual=true;
     w.explanation='V9.3 aceptada por ti: '+p.reason;
     r.adviceHandled=true;
@@ -642,6 +696,23 @@
     save();
     ui.modal={type:'wk',id:w.id};
     toast('Propuesta aceptada y guardada. Comprueba la sincronizacion.');
+  }
+
+  function v931ConfirmTitleRepair(id) {
+    const w=wkById(id);
+    if (!w || w.status!=='planned') return;
+    if (window.RCACloud?.isLinked?.() && window.RCACloud.getStatus?.()!=='ok') {
+      toast('Primero sincroniza la nube.');return;
+    }
+    const next=v931RepairTitle(w);
+    if (!next) {toast('El titulo ya coincide con los bloques.');return;}
+    if (!confirm('Actualizar SOLO el titulo de esta sesion?\n\nActual: '+w.title+'\nNuevo: '+next+'\n\nLos bloques y la fecha no cambiaran.')) return;
+    w.title=next;
+    w.manual=true;
+    w.explanation=(w.explanation||'')+' Titulo actualizado para reflejar los bloques reales.';
+    save();
+    ui.modal={type:'wk',id:w.id};
+    toast('Titulo corregido y guardado.');
   }
 
   function postRunReport(run) {
@@ -1235,7 +1306,7 @@
         ${w.explanation ? `<div class="note">✨ ${esc(w.explanation)}</div>` : ''}${w.objective ? `<div class="card"><h2>Objetivo</h2>${esc(w.objective)}</div>` : ''}
         ${sessionExpectationHtml(w)}
         <div class="card"><h2>Bloques</h2>${blocksHtml(w.items)}</div>${w.notes ? `<div class="card"><h2>Indicaciones del entrenador</h2>${esc(w.notes)}</div>` : ''}
-        <div class="btns">${w.status === 'planned' ? `<button data-act="move-open" data-id="${w.id}">Mover</button><button data-act="wk-edit" data-id="${w.id}">Editar</button>` : ''}<button data-act="wk-dup" data-id="${w.id}">Duplicar</button>${w.status === 'planned' && w.kind !== 'carreraObjetivo' ? `<button class="danger" data-act="wk-skip" data-id="${w.id}">No la haré</button>` : ''}${w.runId && runById(w.runId) ? `<button data-act="run-open" data-id="${w.runId}">Ver carrera</button>` : ''}</div>
+        <div class="btns">${w.status === 'planned' ? `<button data-act="move-open" data-id="${w.id}">Mover</button><button data-act="wk-edit" data-id="${w.id}">Editar</button>${v931RepairTitle(w)?`<button data-act="v931-title" data-id="${esc(w.id)}">Corregir título según bloques</button>`:''}` : ''}<button data-act="wk-dup" data-id="${w.id}">Duplicar</button>${w.status === 'planned' && w.kind !== 'carreraObjetivo' ? `<button class="danger" data-act="wk-skip" data-id="${w.id}">No la haré</button>` : ''}${w.runId && runById(w.runId) ? `<button data-act="run-open" data-id="${w.runId}">Ver carrera</button>` : ''}</div>
         ${intervalsStatus(w)}<div class="btns">${intervalsButton(w)}${intervalsSent(w) ? `<button class="danger" data-act="intervals-remove" data-id="${esc(w.id)}" ${ui.intervalsBusy?'disabled':''}>Retirar de Intervals.icu</button>` : ''}</div>`;
     } else if (m.type === 'move') {
       const w = wkById(m.id), t = R.today();
@@ -1525,6 +1596,7 @@
       S.workouts.push(w); save(); ui.create = { text: '', kind: 'rodajeSuave', date: R.today(), preview: null }; toast('Sesión guardada'); openWk(w.id);
     },
     'run-open': d => { ui.modal = { type: 'run', id: d.id }; },
+    'v931-title': d => v931ConfirmTitleRepair(d.id),
     'v93-preview': d => { ui.modal = {type:'v93',proposal:v93Build(runById(d.id))}; },
     'v93-confirm': () => v93Accept(),
     'run-add-open': () => { ui.modal = { type: 'runadd' }; },
