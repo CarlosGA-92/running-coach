@@ -470,6 +470,88 @@
     lines.push('Este ajuste es orientativo y no sustituye tus sensaciones ni una valoración profesional ante molestias.');
     return lines;
   }
+  /* ---- V9.2: analisis postentrenamiento basado en datos observados ----
+     No interpreta frecuencia cardiaca aislada como esfuerzo ni modifica el plan. */
+  function v92Metrics(run) {
+    const full = (run.splits || []).filter(s => !s.partial &&
+      Number.isFinite(Number(s.paceSec)) && Number(s.paceSec) > 0);
+    const times = full.map(s => Number(s.paceSec));
+    const first = times[0], last = times[times.length - 1];
+    const mean = times.length ? times.reduce((a,b) => a+b, 0) / times.length : null;
+    const variation = mean && times.length >= 3
+      ? Math.sqrt(times.reduce((a,b) => a + (b-mean)**2, 0) / times.length) / mean * 100
+      : null;
+    const cutoff = R.addDays(run.date, -13);
+    const recent = S.runs.filter(r => r.id !== run.id && r.date >= cutoff &&
+      r.date <= run.date && Number(r.distanceM) > 0 && Number(r.durationS) > 0 &&
+      (r.date < run.date || String(r.start || '') < String(run.start || '')));
+    const recentKm = recent.reduce((a,r) => a + r.distanceM, 0) / 1000;
+    const prev = S.runs.filter(r => r.id !== run.id &&
+      String(r.start || '') < String(run.start || '') &&
+      r.distanceM > 0 && run.distanceM > 0 &&
+      r.distanceM / run.distanceM >= .8 && r.distanceM / run.distanceM <= 1.2)
+      .sort((a,b) => String(b.start || '').localeCompare(String(a.start || ''))).slice(0, 3);
+    const prevPaces = prev.map(R.avgPace).filter(x => Number.isFinite(x) && x > 0)
+      .sort((a,b) => a-b);
+    const reference = prevPaces.length >= 2
+      ? prevPaces[Math.floor(prevPaces.length / 2)] : null;
+    return {first,last,variation,fullCount:times.length,
+      recentCount:recent.length,recentKm,reference};
+  }
+
+  function v92Report(run) {
+    const m = v92Metrics(run), avg = R.avgPace(run);
+    const fullPace = n => R.fmtPace(Math.round(n));
+    const delta = m.reference != null && Number.isFinite(avg)
+      ? Math.round(avg - m.reference) : null;
+    let pacing = 'No hay parciales de kilometros completos suficientes para evaluar la regularidad.';
+    if (m.fullCount >= 3 && m.variation != null) {
+      const level = m.variation < 5 ? 'bastante regulares' :
+        m.variation < 10 ? 'con variaciones moderadas' : 'con variaciones notables';
+      pacing = `Tus ${m.fullCount} kilometros completos fueron ${level} ` +
+        `(variacion relativa aproximada del ${m.variation.toFixed(1).replace('.',',')} %). ` +
+        `Primer km: ${fullPace(m.first)}/km; ultimo km completo: ${fullPace(m.last)}/km. ` +
+        'Los cambios de pendiente, paradas y calentamiento pueden explicarlo; no se asigna una causa automaticamente.';
+    } else if (m.fullCount >= 2) {
+      pacing = `Primer km: ${fullPace(m.first)}/km; ultimo km completo: ${fullPace(m.last)}/km. ` +
+        'Hay pocos parciales para valorar la regularidad de forma fiable.';
+    }
+    const trend = delta == null
+      ? 'Faltan al menos dos carreras anteriores de distancia similar para una comparacion prudente.'
+      : Math.abs(delta) < 10
+        ? 'Ritmo medio parecido a la referencia de tus carreras de distancia similar.'
+        : `Ritmo medio ${Math.abs(delta)} s/km ${delta < 0 ? 'mas rapido' : 'mas lento'} ` +
+          'que la mediana de hasta tres carreras anteriores de distancia similar. ' +
+          'Esta comparacion no ajusta por cuestas, temperatura ni esfuerzo.';
+    const hr = Number(run.avgHR) > 0
+      ? `FC media registrada: ${Math.round(run.avgHR)} lpm` +
+        (Number(run.maxHR) > 0 ? `; maxima: ${Math.round(run.maxHR)} lpm.` : '.') +
+        ' Es un dato descriptivo, no una medida suficiente para afirmar intensidad o recuperacion.'
+      : 'No hay frecuencia cardiaca disponible para esta carrera.';
+    const f = run.feeling;
+    const feelings = !f
+      ? 'Faltan sensaciones: registra esfuerzo, respiracion, fatiga y molestias antes de decidir posibles ajustes.'
+      : (String(f.pain || '').trim()
+          ? 'Has indicado molestias durante esta carrera. Aunque ya hayan desaparecido, conviene vigilar si reaparecen.'
+          : f.rpe >= 8 || f.breathing >= 4 || f.fatigue >= 4
+            ? 'Has descrito una sesion exigente. Prioriza la recuperacion antes de aumentar la carga.'
+            : 'Las sensaciones declaradas no indican por si solas la necesidad de aumentar la carga.');
+    const recentText = `En los 14 dias que terminan en esta salida, hubo ${m.recentCount} ` +
+      `carrera(s) previa(s) y ${R.fmtKm(m.recentKm)} km previos; contando esta, ` +
+      `${R.fmtKm(m.recentKm + run.distanceM / 1000)} km. ` +
+      'Es volumen acumulado, no una recomendacion de entrenamiento.';
+    return `<div class="card"><h2>V9.2 · Lectura detallada de la carrera</h2>
+      <h3>Regularidad por kilometro</h3><div class="sub">${esc(pacing)}</div>
+      <h3 style="margin-top:12px">Comparacion con salidas similares</h3>
+      <div class="sub">${esc(trend)}</div>
+      <h3 style="margin-top:12px">Frecuencia cardiaca y carga reciente</h3>
+      <div class="sub">${esc(hr)}</div>
+      <div class="sub" style="margin-top:6px">${esc(recentText)}</div>
+      <div class="note" style="margin-top:10px">${esc(feelings)}</div>
+      <div class="sub small">Lectura orientativa basada en registros de Strava y tus respuestas. ` +
+        `No identifica automaticamente las pendientes ni cambia el calendario.</div></div>`;
+  }
+
   function postRunReport(run) {
     const review = runReview(run), changes = weekAdaptation(run);
     return `<div class="card"><h2>Valoración del entrenamiento</h2><h3>${esc(review.title)}</h3>
@@ -1087,6 +1169,7 @@
       ${runPlanComparison(r)}
       ${outcomeHtml(r)}
       ${postRunReport(r)}
+      ${v92Report(r)}
       <div class="card"><h2>Parciales por km</h2>${sp.length ? barChart(sp.map(s => ({ l: s.km, y: s.paceSec / 60 })), v => v.toFixed(1)) + sp.map(s => `<div class="row between small"><span>km ${s.km}${s.partial ? ' (parcial)' : ''}</span><span>${R.fmtPace(s.paceSec)} min/km${s.hr ? ' · ' + Math.round(s.hr) + ' lpm' : ''}</span></div>`).join('') : `<div class="sub">${r.stravaId ? 'Aún no cargados.' : 'No disponibles en carreras manuales.'}</div>${r.stravaId && S.strava.tokens ? `<div class="btns"><button data-act="load-splits" data-id="${r.id}">Cargar parciales</button></div>` : ''}`}</div>
       <div class="card"><h2>Sensaciones</h2>
         <label>Esfuerzo percibido: <b id="rpeV">${f.rpe}</b>/10</label><input type="range" min="1" max="10" id="fRpe" value="${f.rpe}" oninput="document.getElementById('rpeV').textContent=this.value">
@@ -1355,18 +1438,18 @@
       if (!(km > 0) || !(dur > 0) || !date) { toast('Pon fecha, distancia y duración'); return; }
       const hr = parseFloat($('#rHR').value) || null;
       const run = { id: R.uid(), stravaId: null, source: 'manual', name: '', date, start: new Date(date + 'T08:00:00').toISOString(), distanceM: km * 1000, durationS: dur, avgHR: hr, maxHR: null, cadence: null, elevation: null, splits: [], feeling: null, evaluation: null, adviceFactor: null, adviceRecovery: null, adviceHandled: false, workoutId: null };
-      S.runs.push(run); linkRun(run); applyFitness(); ui.modal = { type: 'run', id: run.id };
+      S.runs.push(run); linkRun(run); applyFitness(); save(); ui.modal = { type: 'run', id: run.id };
     },
     'feel-save': d => {
       const r = runById(d.id);
       r.feeling = { rpe: +$('#fRpe').value, breathing: +$('#fBr').value, fatigue: +$('#fFa').value, pain: $('#fPain').value.trim(), canContinue: $('#fCan').checked };
       const hist = S.runs.filter(x => x.id !== r.id && Date.parse(x.start) <= Date.parse(r.start));
       const a = R.evaluate(r, [...hist, r], S.profile);
-      r.evaluation = a.summary; r.adviceFactor = a.factor; r.adviceRecovery = a.recovery; r.adviceHandled = false; applyFitness();
+      r.evaluation = a.summary; r.adviceFactor = a.factor; r.adviceRecovery = a.recovery; r.adviceHandled = false; applyFitness(); save();
     },
     'advice-apply': d => { const r = runById(d.id), w = nextPlannedAfter(r.date); if (w) { applyAdvice(w, r.adviceFactor, r.adviceRecovery, r.evaluation); r.coachAdviceApplied = { workoutId: w.id, title: w.title }; } r.adviceHandled = true; save(); if (w) toast('Aplicado a «' + w.title + '»'); },
     'advice-no': d => { runById(d.id).adviceHandled = true; save(); },
-    'run-del': d => { if (!confirm('¿Borrar esta carrera?')) return; const r = runById(d.id); if (r) restoreRunPlan(r); S.runs = S.runs.filter(x => x.id !== d.id); ui.modal = null; applyFitness(); },
+    'run-del': d => { if (!confirm('¿Borrar esta carrera?')) return; const r = runById(d.id); if (r) restoreRunPlan(r); S.runs = S.runs.filter(x => x.id !== d.id); ui.modal = null; applyFitness(); save(); },
     'load-splits': async d => {
       const r = runById(d.id); ui.busy = true;
       try { const det = await stravaFetch('/activities/' + r.stravaId); r.splits = R.stravaToRun(det, det).splits; save(); } catch (e) { toast(e.message); }
