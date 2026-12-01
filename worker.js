@@ -231,12 +231,12 @@ const v4VerifiedAthlete=async (req,env) => {
   const a=await r.json().catch(()=>null);
   return String(a?.id)===V4_ID(env);
 };
-async function v4Tokens(env){
+async function v4TokensFresh(env){
   const row=await env.DB.prepare('SELECT refresh_cipher FROM rc_v4_credentials WHERE athlete_id=?').bind(V4_ID(env)).first();
   if(!row) return null;
   // Always refresh, so the latest rotated refresh token is persisted before fetching activities.
   const refresh=await v4Dec(env,row.refresh_cipher);
-  const r=await fetch('https://www.strava.com/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:env.STRAVA_CLIENT_ID,client_secret:env.STRAVA_CLIENT_SECRET,grant_type:'refresh_token',refresh_token:refresh})});
+  const r=await fetch('https://www.strava.com/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:env.STRAVA_CLIENT_ID,client_secret:env.STRAVA_CLIENT_SECRET,grant_type:'refresh_token',refresh_token:refresh}),signal:AbortSignal.timeout(15000)});
   if(!r.ok) throw Error('STRAVA_REFRESH_'+r.status);
   const tokens=await r.json();
   if(!tokens.access_token || !tokens.refresh_token) throw Error('STRAVA_TOKENS_INVALID');
@@ -246,6 +246,20 @@ async function v4Tokens(env){
     .bind(cipher,new Date().toISOString(),V4_ID(env),row.refresh_cipher).run();
   if(!updated.meta.changes) throw Error('STRAVA_REFRESH_RACE_RETRY');
   return {access_token:tokens.access_token,expires_at:tokens.expires_at};
+}
+const v4AccessCache = new Map();
+const v4RefreshFlights = new Map();
+async function v4Tokens(env) {
+ const id=V4_ID(env);
+ const cached=v4AccessCache.get(id);
+ if(cached && Number(cached.expires_at)*1000>Date.now()+60000)return cached;
+ if(v4RefreshFlights.has(id))return v4RefreshFlights.get(id);
+ const flight=v4TokensFresh(env).then(tokens=>{
+  if(tokens)v4AccessCache.set(id,tokens);
+  return tokens;
+ }).finally(()=>v4RefreshFlights.delete(id));
+ v4RefreshFlights.set(id,flight);
+ return flight;
 }
 const v4Run=a=>{
   const start=String(a.start_date||'');
