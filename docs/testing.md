@@ -126,10 +126,19 @@ El workflow genera el artefacto `running-coach-pr-preview` con los diez recursos
 La vista previa utiliza un origen local distinto de GitHub Pages, por lo que su almacenamiento y caches están aislados de la instalación de producción.
 
 ### Ejecución final de Fase 3 — 1 de diciembre de 2026
-Workflow #46649012418: **correcto**.
+Workflow #46649454909: **correcto**.
 - `npm ci`, sintaxis JavaScript, ESLint, 10/10 unitarias, checker PWA bloqueante y escaneo heurístico de secretos: correctos.
 - Playwright: **14/14**. Chromium 9/9 (incluye actualización automática, asset obsoleto, offline/reconexión, persistencia local, preservación de cache ajena y dos snapshots); WebKit 5/5 (flujos funcionales principales).
 - Vista previa aislada: 10 archivos, revisión renderizada `23a49411974f5ef1b071b3b89b495fc9b3dc66e1`, sin publicación en Pages.
-- [Descargar vista previa aislada](https://github.com/CarlosGA-92/running-coach/actions/runs/46649012418/artifacts/15488932588)
-- [Informe Playwright](https://github.com/CarlosGA-92/running-coach/actions/runs/46649012418/artifacts/15488817683)
-- [Ejecución CI](https://github.com/CarlosGA-92/running-coach/actions/runs/46649012418)
+- [Descargar vista previa aislada](https://github.com/CarlosGA-92/running-coach/actions/runs/46649454909/artifacts/15488658324)
+- [Informe Playwright](https://github.com/CarlosGA-92/running-coach/actions/runs/46649454909/artifacts/15488533489)
+- [Ejecución CI](https://github.com/CarlosGA-92/running-coach/actions/runs/46649454909)
+
+## Fase 4 — seguridad Worker, CSP y XSS (rama independiente)
+- npm run test:worker ejecuta pruebas Node sobre el Worker importado como módulo ESM, con fetch, D1 y AI simulados. No usa tokens, Strava, Intervals, Cloudflare ni D1 reales.
+- Casos cubiertos: firma/alteración de OAuth state, retorno limitado al origen, callback manual con CSP nonce, renovación válida y rechazo de origen/token inválido, allowlist del proxy Strava, verificación del atleta, rate limit de Coach IA y cabeceras CORS/seguridad.
+- Webhook V4: fixture D1 sintético y token cifrado de prueba; confirma que un borrado solo se aplica cuando Strava devuelve 404, elimina la carrera vinculada y conserva la sesión planificada.
+- Playwright incluye prueba de que la CSP propuesta permite arranque y navegación sin violaciones, y una prueba de payload HTML sintético en título/notas/ID que no debe crear elementos ejecutables.
+- La CSP se aplica solo en la rama de preparación. connect-src https: se mantiene amplio por la URL configurable del Worker; estrecharlo requiere confirmar el origen real usado por la PWA.
+- No se hacen migraciones D1 ni cambios de Cloudflare. El Worker no se despliega desde esta fase.
+
