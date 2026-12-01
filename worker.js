@@ -767,14 +767,14 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
       catch (_) { return json({ error: 'No se pudo iniciar OAuth.' }, 503); }
       const q = new URLSearchParams({
         client_id: env.STRAVA_CLIENT_ID, response_type: 'code', approval_prompt: 'auto',
-        scope: 'read,activity:read_all', redirect_uri: url.origin + '/callback', state: state.value
+        scope: 'read,activity:read_all', redirect_uri: url.origin + '/callback', state: signedState.value
       });
       return new Response(null, {
         status: 302,
         headers: {
           ...SECURITY_HEADERS,
           Location: 'https://www.strava.com/oauth/authorize?' + q.toString(),
-          'Set-Cookie': OAUTH_COOKIE + '=' + state.nonce + '; Path=/; Max-Age=900; HttpOnly; Secure; SameSite=Lax'
+          'Set-Cookie': OAUTH_COOKIE + '=' + signedState.nonce + '; Path=/; Max-Age=900; HttpOnly; Secure; SameSite=Lax'
         }
       });
     }
@@ -786,7 +786,7 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
         .find(part => part.startsWith(OAUTH_COOKIE + '='))?.slice(OAUTH_COOKIE.length + 1) || '';
       const clearOAuthCookie = OAUTH_COOKIE + '=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax';
       const state = await verifyOAuthState(env, url.searchParams.get('state') || '', cookieNonce);
-      if (!state) return json({ error: 'Estado OAuth inválido, no vinculado a este navegador o caducado. Inicia de nuevo la autorización.' }, 400, { 'Set-Cookie': clearOAuthCookie });
+      if (!state) return json({ error: 'Estado OAuth inválido, no vinculado a este navegador o caducado. Inicia de nuevo la autorización.' }, 400);
       const code = url.searchParams.get('code');
       if (code && (code.length > 512 || !/^[A-Za-z0-9._~-]+$/.test(code))) return json({ error: 'Código OAuth no válido.' }, 400, { 'Set-Cookie': clearOAuthCookie });
       if (!code) {
@@ -836,8 +836,7 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
             ...SECURITY_HEADERS,
             'Content-Type': 'text/html; charset=utf-8',
             'Set-Cookie': clearOAuthCookie,
-            'Content-Security-Policy': "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'",
-            'Set-Cookie': clearStateCookie
+            'Content-Security-Policy': "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"
           }
         });
       }
