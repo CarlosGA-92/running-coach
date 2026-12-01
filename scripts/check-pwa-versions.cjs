@@ -8,7 +8,7 @@ const errors = [];
 
 const resources = [
   ...[...html.matchAll(/<script[^>]+src=["']([^"']+)["']/gi)].map(m => m[1]),
-  ...[...html.matchAll(/<link[^>]+rel=["']stylesheet["'][^>]+href=["']([^"']+)["']/gi)].map(m => m[1])
+  ...[...html.matchAll(/<link[^>]+rel=["'](?:stylesheet|manifest|apple-touch-icon|icon)["'][^>]+href=["']([^"']+)["']/gi)].map(m => m[1])
 ];
 const filesBlock = sw.match(/const FILES = \[([\s\S]*?)\];/);
 const cacheVersion = sw.match(/const CACHE_VERSION = ['"]([^'"]+)['"]/);
