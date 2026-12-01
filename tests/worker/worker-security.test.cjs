@@ -244,6 +244,149 @@ test('proxy Strava no permite una cuenta distinta a la autorizada', async () => 
   });
 });
 
+test('sincronización multidispositivo conserva el contrato de lectura de estado', async () => {
+  const state = {
+    v: 1, profile: {}, goal: {}, goals: [], workouts: [{ id: 'synthetic-workout' }],
+    runs: [{ id: 'synthetic-run' }], extras: [], weights: [], unavailable: [], notes: []
+  };
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          assert.match(sql, /SELECT revision, data_json, updated_at FROM running_coach_state/);
+          assert.deepEqual(args, ['12345']);
+          return { first: async () => ({
+            revision: 7, data_json: JSON.stringify(state), updated_at: '2026-12-01T10:00:00.000Z'
+          }) };
+        }
+      };
+    }
+  };
+  await withFetch(async url => {
+    assert.equal(String(url), 'https://www.strava.com/api/v3/athlete');
+    return jsonResponse({ id: 12345 });
+  }, async () => {
+    const response = await call('/state', {
+      headers: {
+        Origin: APP_ORIGIN,
+        Authorization: 'Bearer synthetic-state-token-123456',
+        'CF-Connecting-IP': 'state-success-test'
+      }
+    }, { DB: db });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.exists, true);
+    assert.equal(result.revision, 7);
+    assert.deepEqual(result.state, state);
+  });
+});
+
+test('biblioteca de rutas conserva el contrato de lectura y filtra por atleta', async () => {
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          if (sql.includes('FROM rc_routes')) {
+            assert.deepEqual(args, ['12345']);
+            return { all: async () => ({ results: [{
+              route_id: 'route_synthetic_01', name: 'Ruta de prueba', kind: 'circular',
+              favorite: 1, distance_m: 5200, ascent_m: 45,
+              geometry_json: JSON.stringify([[40.1, -3.7], [40.2, -3.8]]),
+              created_at: '2026-12-01T10:00:00.000Z'
+            }] }) };
+          }
+          assert.match(sql, /FROM rc_route_links/);
+          assert.deepEqual(args, ['12345']);
+          return { all: async () => ({ results: [{ strava_id: '987654', route_id: 'route_synthetic_01' }] }) };
+        }
+      };
+    }
+  };
+  await withFetch(async url => {
+    assert.equal(String(url), 'https://www.strava.com/api/v3/athlete');
+    return jsonResponse({ id: 12345 });
+  }, async () => {
+    const response = await call('/routes', {
+      headers: {
+        Origin: APP_ORIGIN,
+        Authorization: 'Bearer synthetic-routes-token-123456',
+        'CF-Connecting-IP': 'routes-success-test'
+      }
+    }, { DB: db });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.ok, true);
+    assert.equal(result.routes[0].name, 'Ruta de prueba');
+    assert.deepEqual(result.routes[0].geometry, [[40.1, -3.7], [40.2, -3.8]]);
+    assert.equal(result.links[0].strava_id, '987654');
+  });
+});
+
+test('Coach IA mantiene el contrato de respuesta con el binding simulado', async () => {
+  let aiCalls = 0;
+  await withFetch(async url => {
+    assert.equal(String(url), 'https://www.strava.com/api/v3/athlete');
+    return jsonResponse({ id: 12345 });
+  }, async () => {
+    const response = await call('/coach', {
+      method: 'POST',
+      headers: {
+        Origin: APP_ORIGIN,
+        Authorization: 'Bearer synthetic-coach-success-token',
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': 'coach-success-test'
+      },
+      body: JSON.stringify({ message: 'Pregunta sintética', context: { recentRuns: [] }, history: [] })
+    }, {
+      AI: { run: async (_model, input) => {
+        aiCalls++;
+        assert.ok(input.messages.some(m => m.content.includes('Pregunta sintética')));
+        return { response: 'Respuesta simulada del Coach.' };
+      } }
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { reply: 'Respuesta simulada del Coach.' });
+    assert.equal(aiCalls, 1);
+  });
+});
+
+test('Intervals.icu conserva el contrato de publicación de una sesión Run', async () => {
+  let sentPayload;
+  await withFetch(async (url, init = {}) => {
+    const target = String(url);
+    if (target === 'https://www.strava.com/api/v3/athlete') return jsonResponse({ id: 12345 });
+    assert.equal(target, 'https://intervals.icu/api/v1/athlete/i12345/events/bulk?upsert=true');
+    assert.equal(init.method, 'POST');
+    assert.match(init.headers.Authorization, /^Basic /);
+    sentPayload = JSON.parse(init.body);
+    return jsonResponse([{
+      id: 456, external_id: 'running-coach-session01',
+      start_date_local: '2026-12-02T00:00:00', name: 'Rodaje sintético',
+      workout_doc: { steps: [{}] }
+    }]);
+  }, async () => {
+    const response = await call('/intervals/workout', {
+      method: 'POST',
+      headers: {
+        Origin: APP_ORIGIN,
+        Authorization: 'Bearer synthetic-intervals-token',
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': 'intervals-success-test'
+      },
+      body: JSON.stringify({
+        id: 'session01', date: '2026-12-02', title: 'Rodaje sintético',
+        items: [{ t: 'b', kind: 'carrera', min: 30, kmh: 9 }]
+      })
+    }, { INTERVALS_API_KEY: 'synthetic-intervals-key', INTERVALS_ATHLETE_ID: 'i12345' });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.id, 456);
+    assert.equal(result.structured, true);
+    assert.equal(sentPayload[0].external_id, 'running-coach-session01');
+    assert.equal(sentPayload[0].type, 'Run');
+  });
+});
+
 test('rate limiter detiene Coach IA antes de ejecutar el servicio', async () => {
   let aiCalls = 0;
   await withFetch(async () => jsonResponse({ id: 12345 }), async () => {
