@@ -278,6 +278,39 @@ test('proxy Strava verifica atleta, allowlist de paths y parámetros y responde 
   });
 });
 
+test('proxy Strava conserva la descarga de streams GPS de las rutas', async () => {
+  let streamCalls = 0;
+  await withFetch(async url => {
+    const target = String(url);
+    if (target === 'https://www.strava.com/api/v3/athlete') return jsonResponse({ id: 12345 });
+    if (target === 'https://www.strava.com/api/v3/activities/987654/streams?keys=latlng,altitude,distance,grade_smooth,time&key_by_type=true') {
+      streamCalls++;
+      return jsonResponse({
+        latlng: { data: [[40.1, -3.7], [40.2, -3.8]] },
+        altitude: { data: [650, 655] },
+        distance: { data: [0, 1000] },
+        grade_smooth: { data: [0, 0.5] },
+        time: { data: [0, 300] }
+      });
+    }
+    throw new Error('Upstream inesperado: ' + target);
+  }, async () => {
+    const headers = {
+      Origin: APP_ORIGIN,
+      Authorization: 'Bearer gps-route-token',
+      'CF-Connecting-IP': 'gps-stream-test'
+    };
+    const response = await call('/api/activities/987654/streams?keys=latlng,altitude,distance,grade_smooth,time&key_by_type=true', { headers });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).latlng.data, [[40.1, -3.7], [40.2, -3.8]]);
+    assert.equal(streamCalls, 1);
+
+    const forbidden = await call('/api/activities/987654/streams?keys=latlng,heartrate&key_by_type=true', { headers });
+    assert.equal(forbidden.status, 400);
+    assert.equal(streamCalls, 1);
+  });
+});
+
 test('proxy Strava no permite una cuenta distinta a la autorizada', async () => {
   await withFetch(async () => jsonResponse({ id: 99999 }), async () => {
     const response = await call('/api/athlete/activities?page=1&per_page=100', {
@@ -398,19 +431,27 @@ test('Coach IA mantiene el contrato de respuesta con el binding simulado', async
 
 test('Intervals.icu conserva el contrato de publicación de una sesión Run', async () => {
   let sentPayload;
+  let deletePayload;
   await withFetch(async (url, init = {}) => {
     const target = String(url);
     if (target === 'https://www.strava.com/api/v3/athlete') return jsonResponse({ id: 12345 });
-    assert.equal(target, 'https://intervals.icu/api/v1/athlete/i12345/events/bulk?upsert=true');
-    assert.equal(init.method, 'POST');
     assert.ok(init.signal, 'Intervals debe tener timeout');
     assert.match(init.headers.Authorization, /^Basic /);
-    sentPayload = JSON.parse(init.body);
-    return jsonResponse([{
-      id: 456, external_id: 'running-coach-session01',
-      start_date_local: '2026-12-02T00:00:00', name: 'Rodaje sintético',
-      workout_doc: { steps: [{}] }
-    }]);
+    if (target === 'https://intervals.icu/api/v1/athlete/i12345/events/bulk?upsert=true') {
+      assert.equal(init.method, 'POST');
+      sentPayload = JSON.parse(init.body);
+      return jsonResponse([{
+        id: 456, external_id: 'running-coach-session01',
+        start_date_local: '2026-12-02T00:00:00', name: 'Rodaje sintético',
+        workout_doc: { steps: [{}] }
+      }]);
+    }
+    if (target === 'https://intervals.icu/api/v1/athlete/i12345/events/bulk-delete') {
+      assert.equal(init.method, 'PUT');
+      deletePayload = JSON.parse(init.body);
+      return jsonResponse({ deleted: 1 });
+    }
+    throw new Error('Upstream inesperado: ' + target);
   }, async () => {
     const response = await call('/intervals/workout', {
       method: 'POST',
@@ -431,6 +472,20 @@ test('Intervals.icu conserva el contrato de publicación de una sesión Run', as
     assert.equal(result.structured, true);
     assert.equal(sentPayload[0].external_id, 'running-coach-session01');
     assert.equal(sentPayload[0].type, 'Run');
+
+    const deleted = await call('/intervals/delete', {
+      method: 'POST',
+      headers: {
+        Origin: APP_ORIGIN,
+        Authorization: 'Bearer intervals-token',
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': 'intervals-delete-test'
+      },
+      body: JSON.stringify({ ids: ['session01'] })
+    }, { INTERVALS_API_KEY: 'icu-key-123', INTERVALS_ATHLETE_ID: 'i12345' });
+    assert.equal(deleted.status, 200);
+    assert.deepEqual(await deleted.json(), { ok: true, result: { deleted: 1 } });
+    assert.deepEqual(deletePayload, [{ external_id: 'running-coach-session01' }]);
   });
 });
 
