@@ -90,3 +90,16 @@ La compilación de Jekyll se ha ejecutado en GitHub Actions y la allowlist compr
 - La suite cubre navegación, viewport móvil, registro de peso, registro manual de carrera, valoración de sensaciones, instalación/prerrequisitos de PWA, offline, reconexión, actualización de Service Worker y conservación del estado guardado.
 - Las pruebas visuales comparan la navegación de escritorio y móvil con PNG de referencia versionados en el repositorio. No actualizar snapshots automáticamente en CI.
 - La actualización de Service Worker elimina exclusivamente caches con prefijo `rca-static-`; nunca manipula localStorage ni IndexedDB.
+
+
+## Resultados Fase 3 — GitHub Actions
+Ejecución final #46642414817: `npm ci` correcto; sintaxis y ESLint correctos; 10/10 pruebas unitarias; checker PWA bloqueante correcto; escaneo heurístico sin coincidencias; Playwright Chromium 9/9. Artefacto `playwright-report` disponible durante 7 días. La suite cubre instalación/prerrequisitos de manifest y Service Worker, offline/reconexión, actualización y conservación del almacenamiento local, registro de peso, carrera manual y sensaciones, navegación móvil/escritorio y dos capturas de referencia.
+
+### Comprobaciones pendientes en iPhone físico (Safari/iOS)
+1. Después de una futura integración/publicación, abrir la URL en Safari y usar Compartir → Añadir a pantalla de inicio.
+2. Abrir desde el icono y confirmar que funciona en modo standalone.
+3. Con la app ya abierta al menos una vez, activar modo avión y comprobar que la interfaz y recursos principales cargan; desactivarlo y confirmar reconexión.
+4. Antes de comprobar una actualización real, exportar una copia local desde Ajustes. Tras publicar una nueva versión, abrir de nuevo la PWA y comprobar que carreras, pesajes, perfil y calendario siguen presentes.
+5. Confirmar que Safari no conserva una versión antigua tras cerrar y volver a abrir la PWA.
+
+Estas comprobaciones no se han realizado desde Chromium ni se deben considerar aprobadas hasta ejecutarlas en un iPhone. No es necesario conectar Strava ni D1 para ellas.
