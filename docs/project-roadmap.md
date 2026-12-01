@@ -145,3 +145,8 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - Token Cloudflare pendiente: Account / Workers Scripts / Read, limitado a la cuenta. Se almacenará manualmente como secreto del entorno; Account ID como variable del entorno.
 - Entorno GitHub y secret aún no creados. No se ha conectado con Cloudflare, no se han consultado datos de producción, no se han cambiado permisos ni se ha ejecutado el workflow.
 - PR de preparación pendiente de revisión; no integrar hasta revisar la protección y la lógica del workflow.
+
+
+- Ajuste de mínimo privilegio: el auditor ya no enumera el inventario completo de Workers. Consulta directamente solo cool-base-171a y running-coach-mcp, para permitir token granular por Worker.
+- Permisos Cloudflare recomendados según el modelo granular vigente: Content Read-Only + Metadata Read-Only, limitados a esos Workers individuales. No se usa un permiso amplio de cuenta ni se concede D1/KV/Routes.
+- La ejecución sigue pendiente de revisión e integración aprobada del PR de preparación; no se ha creado token ni se ha consultado Cloudflare.
