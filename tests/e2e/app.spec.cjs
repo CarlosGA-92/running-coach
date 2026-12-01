@@ -77,9 +77,13 @@ test('registro manual de carrera y valoración de sensaciones', async ({ page })
   await page.locator('[data-act="run-add-save"]').click();
 
   await expect(page.locator('#fRpe')).toBeVisible();
-  await page.locator('#fRpe').fill('6');
+  await page.locator('#fRpe').focus();
+  await page.locator('#fRpe').press('ArrowRight');
+  await expect(page.locator('#fRpe')).toHaveValue('6');
   await page.locator('#fBr').selectOption('2');
   await page.locator('#fFa').selectOption('2');
+  await expect(page.locator('#fBr')).toHaveValue('2');
+  await expect(page.locator('#fFa')).toHaveValue('2');
   await page.locator('#fPain').fill('');
   await page.locator('[data-act="feel-save"]').click();
 
