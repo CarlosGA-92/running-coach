@@ -1235,16 +1235,16 @@
             </div>
 
             <div class="sub small">
-              Carreras añadidas: ${p.runsAdded};
-              carreras conciliadas: ${p.runsCombined};
-              sesiones completadas recuperadas: ${p.completedAdded};
-              sesiones manuales recuperadas: ${p.manualAdded};
-              pesajes añadidos: ${p.weightsAdded}.
+              Carreras añadidas: ${esc(p.runsAdded)};
+              carreras conciliadas: ${esc(p.runsCombined)};
+              sesiones completadas recuperadas: ${esc(p.completedAdded)};
+              sesiones manuales recuperadas: ${esc(p.manualAdded)};
+              pesajes añadidos: ${esc(p.weightsAdded)}.
             </div>
 
             <div class="sub small">
-              Discrepancias de peso: ${p.weightsConflicted}.
-              Otras planificaciones descartadas: ${p.plansIgnored}.
+              Discrepancias de peso: ${esc(p.weightsConflicted)}.
+              Otras planificaciones descartadas: ${esc(p.plansIgnored)}.
               Conserva ambas copias originales.
             </div>
           </div>

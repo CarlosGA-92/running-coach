@@ -30,6 +30,46 @@ test('flujo principal de navegación en escritorio', async ({ page }) => {
   }
 });
 
+test('CSP propuesta permite cargar la app y navegar sin violaciones', async ({ page }) => {
+  await page.addInitScript(() => {
+    globalThis.__cspViolations = [];
+    document.addEventListener('securitypolicyviolation', event => {
+      globalThis.__cspViolations.push(event.violatedDirective + ':' + event.blockedURI);
+    });
+  });
+  await page.goto('/');
+  await page.locator('#app nav').getByRole('button', { name: /Calendario/ }).click();
+  await expect(page.locator('#app nav').getByRole('button', { name: /Calendario/ })).toHaveClass(/on/);
+  const violations = await page.evaluate(() => globalThis.__cspViolations);
+  expect(violations).toEqual([]);
+});
+
+test('payload HTML sintético en el estado no crea elementos ejecutables', async ({ page }) => {
+  await page.goto('/');
+  const payload = '"><img src=x onerror=window.__rcaXss=1>';
+  await page.evaluate(value => {
+    const profile = globalThis.RCA.defaultProfile();
+    const goal = globalThis.RCA.defaultGoal();
+    goal.title = value;
+    const plan = globalThis.RCA.generatePlan(profile, goal, new Set(), { date: globalThis.RCA.today(), hour: 0 });
+    const workout = plan.workouts[0] || { id: 'synthetic-workout', date: globalThis.RCA.today(), status: 'planned', kind: 'rodajeSuave', title: '', objective: '', blocks: [] };
+    workout.id = value; workout.date = globalThis.RCA.today(); workout.status = 'planned'; workout.title = value; workout.objective = value;
+    const state = {
+      v: 1, profile, goal, goals: [goal], weights: [], workouts: [workout],
+      extras: plan.extras, unavailable: [], runs: [], chat: [], notes: [value],
+      strava: { worker: '', tokens: null, lastSync: null, lastAutoAttempt: null },
+      weeklyDecisions: {}, intervals: { sent: {} }, savedAt: null
+    };
+    if (state.workouts[0]) state.workouts[0].id = value;
+    localStorage.setItem('rca_state_v1', JSON.stringify(state));
+  }, payload);
+  await page.reload();
+  await expect(page.locator('#app nav')).toBeVisible();
+  await expect(page.locator('#app')).toContainText(payload);
+  await expect(page.locator('#app img[src="x"]')).toHaveCount(0);
+  expect(await page.evaluate(() => globalThis.__rcaXss)).toBeUndefined();
+});
+
 test('la aplicación cabe en viewport móvil', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');

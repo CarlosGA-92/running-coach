@@ -13,13 +13,14 @@ npm ci
 npm run check:syntax
 npm run lint
 npm run test:unit
+npm run test:worker
 npm run check:pwa
 npm run check:secrets
 npx playwright install chromium webkit
 npm run test:e2e
 ```
 
-`npm test` ejecuta sintaxis, pruebas unitarias y comprobación PWA. `npm ci` instala exactamente el árbol de dependencias de `package-lock.json` (lockfile v3); no ejecutar `npm install` en CI. ESLint, la detección de secretos y E2E se ejecutan como pasos independientes en CI.
+`npm test` ejecuta sintaxis, pruebas unitarias, pruebas simuladas del Worker y comprobación PWA. `npm run test:worker` importa `worker.js` como módulo y simula `fetch`, D1 y Workers AI; nunca usa servicios reales. `npm ci` instala exactamente el árbol de dependencias de `package-lock.json` (lockfile v3); no ejecutar `npm install` en CI. ESLint, la detección de secretos y E2E se ejecutan como pasos independientes en CI.
 
 ## Análisis estático
 
@@ -62,7 +63,7 @@ La limpieza de caches antiguas ocurre después de que la nueva caché se haya in
 ## Detección heurística de secretos
 `scripts/check-secrets.cjs` inspecciona el historial accesible de Git (todos los commits alcanzables en el checkout) buscando patrones conocidos de tokens, claves privadas y valores asignados a variables de credenciales. Si detecta una coincidencia, falla sin imprimir el contenido; muestra solo commit y archivo.
 
-Es una defensa adicional, no un sustituto de un escáner especializado. Puede producir falsos positivos y no detecta todos los formatos, secretos fragmentados/cifrados ni objetos no alcanzables.
+Es una defensa adicional, no un sustituto de un escáner especializado. Puede producir falsos positivos y no detecta todos los formatos, secretos fragmentados/cifrados ni objetos no alcanzables. El historial de los tests del Worker contiene 14 valores sintéticos de prueba que coinciden con patrones de tokens; el script permite exclusivamente esos valores exactos y solo en `tests/worker/worker-security.test.cjs`. Cualquier otro valor, ruta o formato sigue siendo bloqueante.
 
 ## GitHub Actions
 El workflow `.github/workflows/quality.yml` se ejecuta en Pull Requests hacia `main`:
@@ -126,10 +127,32 @@ El workflow genera el artefacto `running-coach-pr-preview` con los diez recursos
 La vista previa utiliza un origen local distinto de GitHub Pages, por lo que su almacenamiento y caches están aislados de la instalación de producción.
 
 ### Ejecución final de Fase 3 — 1 de diciembre de 2026
-Workflow #46649012418: **correcto**.
+Workflow #46649454909: **correcto**.
 - `npm ci`, sintaxis JavaScript, ESLint, 10/10 unitarias, checker PWA bloqueante y escaneo heurístico de secretos: correctos.
 - Playwright: **14/14**. Chromium 9/9 (incluye actualización automática, asset obsoleto, offline/reconexión, persistencia local, preservación de cache ajena y dos snapshots); WebKit 5/5 (flujos funcionales principales).
 - Vista previa aislada: 10 archivos, revisión renderizada `23a49411974f5ef1b071b3b89b495fc9b3dc66e1`, sin publicación en Pages.
-- [Descargar vista previa aislada](https://github.com/CarlosGA-92/running-coach/actions/runs/46649012418/artifacts/15488932588)
-- [Informe Playwright](https://github.com/CarlosGA-92/running-coach/actions/runs/46649012418/artifacts/15488817683)
-- [Ejecución CI](https://github.com/CarlosGA-92/running-coach/actions/runs/46649012418)
+- [Descargar vista previa aislada](https://github.com/CarlosGA-92/running-coach/actions/runs/46649454909/artifacts/15488658324)
+- [Informe Playwright](https://github.com/CarlosGA-92/running-coach/actions/runs/46649454909/artifacts/15488533489)
+- [Ejecución CI](https://github.com/CarlosGA-92/running-coach/actions/runs/46649454909)
+
+## Fase 4 — seguridad Worker, CSP y XSS (rama independiente)
+- npm run test:worker ejecuta pruebas Node sobre el Worker importado como módulo ESM, con fetch, D1 y AI simulados. No usa tokens, Strava, Intervals, Cloudflare ni D1 reales.
+- Casos cubiertos: firma/alteración de OAuth state, cookie __Host- HttpOnly/SameSite=Lax, retorno limitado al origen, callback manual con CSP nonce, renovación válida y rechazo de origen/token inválido, allowlist del proxy Strava, verificación del atleta, rate limit de Coach IA y cabeceras CORS/seguridad.
+- Webhook V4: fixture D1 sintético y token cifrado de prueba; confirma que un borrado solo se aplica cuando Strava devuelve 404, elimina la carrera vinculada y conserva la sesión planificada.
+- Playwright incluye prueba de que la CSP propuesta permite arranque y navegación sin violaciones, y una prueba de payload HTML sintético en título/notas/ID que no debe crear elementos ejecutables.
+- La CSP se aplica solo en la rama de preparación. connect-src https: se mantiene amplio por la URL configurable del Worker; estrecharlo requiere confirmar el origen real usado por la PWA.
+- No se hacen migraciones D1 ni cambios de Cloudflare. El Worker no se despliega desde esta fase.
+
+
+
+## Fase 4 — pruebas de seguridad y compatibilidad del Worker
+
+`npm run test:worker` cubre 19 escenarios sintéticos:
+- OAuth: firma HMAC, retorno same-origin, binding del nonce a cookie HttpOnly/Secure/SameSite=Lax, rechazo de state sin cookie o manipulado y limpieza al completar.
+- Refresh: rechazo de origen/token inválido, contrato de respuesta y límite de body incluso cuando la petición llega como stream sin `Content-Length`.
+- Proxy Strava: perfil, lista de actividades, detalle de actividad y streams GPS; origen, bearer, atleta permitido, allowlist de parámetros y rechazo de detalles de otro atleta.
+- Compatibilidad: lectura de estado D1 multidispositivo, biblioteca de rutas, Coach IA y publicación de sesiones Run en Intervals.icu con respuestas simuladas.
+- Rate limit, webhook V4 con D1/token cifrado sintéticos y preflight CORS/cabeceras.
+- Playwright comprueba que la CSP propuesta permite el arranque y navegación y que payloads HTML sintéticos no generan elementos ejecutables.
+
+CI #46656067481 completado correctamente: 19/19 pruebas Worker, 18/18 Playwright (Chromium 11/11 y WebKit 7/7), 10/10 unitarias, syntax, ESLint, PWA checker y secret scan. Los tests no demuestran compatibilidad con el Worker desplegado ni con servicios reales.
