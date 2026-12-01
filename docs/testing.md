@@ -155,4 +155,4 @@ Workflow #46649454909: **correcto**.
 - Rate limit, webhook V4 con D1/token cifrado sintéticos y preflight CORS/cabeceras.
 - Playwright comprueba que la CSP propuesta permite el arranque y navegación y que payloads HTML sintéticos no generan elementos ejecutables.
 
-Los tests no demuestran compatibilidad con el Worker desplegado ni con servicios reales. El resultado de CI está pendiente hasta ejecutar el workflow en el PR de Fase 4.
+CI #46656067481 completado correctamente: 19/19 pruebas Worker, 18/18 Playwright (Chromium 11/11 y WebKit 7/7), 10/10 unitarias, syntax, ESLint, PWA checker y secret scan. Los tests no demuestran compatibilidad con el Worker desplegado ni con servicios reales.
