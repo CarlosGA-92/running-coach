@@ -21,7 +21,93 @@
  * V8.1: Cloudflare D1 guarda un estado compartido por atleta, sin credenciales Strava.
  * Binding: DB (D1), tabla: running_coach_state.
  */
-const b64url = s => btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const SECURITY_HEADERS = {
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY'
+};
+const bytesToB64url = bytes => {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+const b64url = value => bytesToB64url(new TextEncoder().encode(String(value)));
+const fromB64urlBytes = value => {
+  const base64 = String(value).replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(base64 + '='.repeat((4 - base64.length % 4) % 4)), c => c.charCodeAt(0));
+};
+const fromB64urlText = value => new TextDecoder().decode(fromB64urlBytes(value));
+
+async function makeOAuthState(env, returnTo) {
+  if (!env.STRAVA_CLIENT_SECRET) throw new Error('Falta STRAVA_CLIENT_SECRET.');
+  const payload = {
+    v: 1,
+    ts: Date.now(),
+    nonce: bytesToB64url(crypto.getRandomValues(new Uint8Array(16))),
+    manual: returnTo === 'manual',
+    returnTo: returnTo === 'manual' ? null : returnTo
+  };
+  const body = b64url(JSON.stringify(payload));
+  const key = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(env.STRAVA_CLIENT_SECRET),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+  );
+  const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body)));
+  return body + '.' + bytesToB64url(signature);
+}
+
+async function verifyOAuthState(env, state) {
+  if (!env.STRAVA_CLIENT_SECRET || typeof state !== 'string' || state.length > 4096) return null;
+  const parts = state.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  try {
+    const key = await crypto.subtle.importKey(
+      'raw', new TextEncoder().encode(env.STRAVA_CLIENT_SECRET),
+      { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']
+    );
+    const valid = await crypto.subtle.verify(
+      'HMAC', key, fromB64urlBytes(parts[1]), new TextEncoder().encode(parts[0])
+    );
+    if (!valid) return null;
+    const payload = JSON.parse(fromB64urlText(parts[0]));
+    const age = Date.now() - Number(payload.ts);
+    if (payload.v !== 1 || !Number.isFinite(age) || age < -60000 || age > 15 * 60 * 1000) return null;
+    if (typeof payload.nonce !== 'string' || !/^[A-Za-z0-9_-]{20,24}$/.test(payload.nonce)) return null;
+    if (payload.manual === true) return { manual: true, returnTo: null };
+    if (typeof payload.returnTo !== 'string') return null;
+    const target = new URL(payload.returnTo);
+    const app = new URL(env.APP_ORIGIN);
+    if (target.origin !== app.origin || target.protocol !== app.protocol) return null;
+    return { manual: false, returnTo: target.toString() };
+  } catch (_) {
+    return null;
+  }
+}
+
+const localRateBuckets = new Map();
+async function allowRate(env, key, limit = 60, windowMs = 60000, delta = 1) {
+  if (env.RATE_LIMITER && typeof env.RATE_LIMITER.limit === 'function') {
+    try {
+      const result = await env.RATE_LIMITER.limit({ key, delta });
+      if (typeof result?.success === 'boolean') return result.success;
+    } catch (_) { /* Fallback local si el binding no responde. */ }
+  }
+  const now = Date.now();
+  let bucket = localRateBuckets.get(key);
+  if (!bucket || now - bucket.start >= windowMs) {
+    bucket = { start: now, count: 0 };
+    localRateBuckets.set(key, bucket);
+  }
+  if (bucket.count + delta > limit) return false;
+  bucket.count += delta;
+  if (localRateBuckets.size > 2000) {
+    for (const [k, value] of localRateBuckets) {
+      if (now - value.start >= windowMs) localRateBuckets.delete(k);
+    }
+  }
+  return true;
+}
 
 
 // Convierte la estructura original del coach (min + km/h, con repeticiones)
@@ -84,7 +170,7 @@ function intervalsWorkout(body) {
  * No guarda tokens en el estado JSON de Running Coach ni los expone a MCP. */
 const V4_ID = (env) => String(env.ALLOWED_STRAVA_ATHLETE_ID || '').trim();
 const V4_JSON = (data, status=200, headers={}) => new Response(JSON.stringify(data), {
-  status, headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...headers}
+  status, headers:{...SECURITY_HEADERS,'Content-Type':'application/json; charset=utf-8',...headers}
 });
 const V4_KEY = async env => {
   const raw=String(env.STRAVA_TOKEN_ENCRYPTION_KEY || '');
