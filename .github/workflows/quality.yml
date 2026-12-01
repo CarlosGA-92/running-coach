@@ -33,6 +33,9 @@ jobs:
       - name: JavaScript syntax
         run: npm run check:syntax
 
+      - name: ESLint on test and automation code
+        run: npm run lint
+
       - name: Unit tests
         run: npm run test:unit
 

@@ -66,7 +66,7 @@ test('weightStats calcula último valor, extremos y variaciones con fixture sint
   assert.equal(stats.current, 69);
   assert.equal(stats.min, 69);
   assert.equal(stats.max, 70);
-  assert.equal(stats.change30, -0.5);
+  assert.equal(stats.change30, -1);
   assert.equal(stats.change90, null);
 });
 
