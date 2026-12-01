@@ -63,7 +63,7 @@ La limpieza de caches antiguas ocurre después de que la nueva caché se haya in
 ## Detección heurística de secretos
 `scripts/check-secrets.cjs` inspecciona el historial accesible de Git (todos los commits alcanzables en el checkout) buscando patrones conocidos de tokens, claves privadas y valores asignados a variables de credenciales. Si detecta una coincidencia, falla sin imprimir el contenido; muestra solo commit y archivo.
 
-Es una defensa adicional, no un sustituto de un escáner especializado. Puede producir falsos positivos y no detecta todos los formatos, secretos fragmentados/cifrados ni objetos no alcanzables.
+Es una defensa adicional, no un sustituto de un escáner especializado. Puede producir falsos positivos y no detecta todos los formatos, secretos fragmentados/cifrados ni objetos no alcanzables. El historial de los tests del Worker contiene 14 valores sintéticos de prueba que coinciden con patrones de tokens; el script permite exclusivamente esos valores exactos y solo en `tests/worker/worker-security.test.cjs`. Cualquier otro valor, ruta o formato sigue siendo bloqueante.
 
 ## GitHub Actions
 El workflow `.github/workflows/quality.yml` se ejecuta en Pull Requests hacia `main`:
