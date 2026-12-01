@@ -615,6 +615,8 @@ export default {
       if (req.headers.get('Origin') !== env.APP_ORIGIN) return json({error: 'Origen no permitido.'}, 403);
       if (!env.AI) return json({error:'Falta añadir el binding Workers AI con nombre AI en Cloudflare.'}, 503);
       if (!env.ALLOWED_STRAVA_ATHLETE_ID) return json({error:'Configura ALLOWED_STRAVA_ATHLETE_ID en Variables and Secrets del Worker.'}, 503);
+      const ip = req.headers.get('CF-Connecting-IP') || 'strava-client';
+      if (!await rate('strava-api-ip:' + ip, 120, 1)) return limited();
       const auth = req.headers.get('Authorization') || '';
       if (!/^Bearer [a-zA-Z0-9_-]{10,}$/.test(auth)) return json({error:'Autoriza Strava antes de usar IA.'}, 401);
       const check = await fetch('https://www.strava.com/api/v3/athlete', {headers:{Authorization:auth}});
