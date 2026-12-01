@@ -57,7 +57,7 @@ El checker bloqueante verifica que:
 - La caché se nombra a partir de la revisión y el registro usa `updateViaCache: none`.
 - El Service Worker no toca localStorage/IndexedDB y solo elimina caches con prefijo propio más el nombre legado conocido.
 
-La limpieza de caches antiguas ocurre después de que la nueva caché se haya instalado correctamente. No se eliminan caches de otras aplicaciones ni datos de usuario. Las respuestas API/OAuth no se cachean.
+La limpieza de caches antiguas ocurre después de que la nueva caché se haya instalado correctamente. HTML y recursos estáticos usan network-first con fallback a la caché de Running Coach, para evitar servir JavaScript antiguo junto a HTML nuevo. No se eliminan caches de otras aplicaciones ni datos de usuario. Las respuestas API/OAuth no se cachean.
  
 ## Detección heurística de secretos
 `scripts/check-secrets.cjs` inspecciona el historial accesible de Git (todos los commits alcanzables en el checkout) buscando patrones conocidos de tokens, claves privadas y valores asignados a variables de credenciales. Si detecta una coincidencia, falla sin imprimir el contenido; muestra solo commit y archivo.
