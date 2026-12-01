@@ -76,7 +76,7 @@ async function verifyOAuthState(env, state) {
     if (payload.v !== 1 || !Number.isFinite(age) || age < -60000 || age > 15 * 60 * 1000) return null;
     if (typeof payload.nonce !== 'string' || !/^[A-Za-z0-9_-]{20,24}$/.test(payload.nonce)) return null;
     if (payload.manual === true) return { manual: true, returnTo: null };
-    if (typeof payload.returnTo !== 'string') return null;
+    if (typeof payload.returnTo !== 'string' || payload.returnTo.length > 2048) return null;
     const target = new URL(payload.returnTo);
     const app = new URL(env.APP_ORIGIN);
     if (target.origin !== app.origin || target.protocol !== app.protocol) return null;
@@ -729,6 +729,7 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
       const ip = req.headers.get('CF-Connecting-IP') || 'oauth-client';
       if (!await rate('oauth:' + ip, 60, 6)) return limited();
       const ret = url.searchParams.get('return') || '';
+      if (ret.length > 2048) return json({ error: 'return demasiado largo' }, 400);
       if (ret !== 'manual') {
         let target;
         try { target = new URL(ret); } catch (_) { return json({ error: 'return no válido' }, 400); }
@@ -753,6 +754,7 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
       const state = await verifyOAuthState(env, url.searchParams.get('state') || '');
       if (!state) return json({ error: 'Estado OAuth inválido o caducado. Inicia de nuevo la autorización.' }, 400);
       const code = url.searchParams.get('code');
+      if (code && (code.length > 512 || !/^[A-Za-z0-9_-]+$/.test(code))) return json({ error: 'Código OAuth no válido.' }, 400);
       if (!code) {
         if (state.manual) {
           return new Response('Autorización cancelada. Puedes cerrar esta pestaña.', {
