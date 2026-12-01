@@ -9,16 +9,45 @@ const mime = {
   '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json'
 };
 
+// Solo para pruebas locales: simula el SHA que Jekyll inyecta en sw.js.
+let buildRevision = 'a'.repeat(40);
+
 http.createServer((req, res) => {
-  const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+  const url = new URL(req.url, 'http://localhost');
+  const pathname = decodeURIComponent(url.pathname);
+
+  if (pathname === '/__test__/health' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).end('online');
+    return;
+  }
+  if (pathname === '/__test__/build-revision' && req.method === 'POST') {
+    const revision = url.searchParams.get('sha') || '';
+    if (!/^[a-f0-9]{40}$/i.test(revision)) {
+      res.writeHead(400).end('Invalid build revision'); return;
+    }
+    buildRevision = revision;
+    res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
+    return;
+  }
+
   const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   const target = path.resolve(root, relative);
   if (!target.startsWith(root + path.sep) && target !== root) {
     res.writeHead(403).end('Forbidden'); return;
   }
-  fs.readFile(target, (error, data) => {
+
+  fs.readFile(target, (error, file) => {
     if (error) { res.writeHead(404).end('Not found'); return; }
-    res.writeHead(200, { 'Content-Type': mime[path.extname(target)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    let data = file;
+    if (pathname === '/sw.js' || relative === 'index.html') {
+      data = Buffer.from(file.toString('utf8')
+        .replace(/^---\s*\n---\s*\n/, '')
+        .replace(/\{\{\s*site\.github\.build_revision\s*\}\}/g, buildRevision));
+    }
+    res.writeHead(200, {
+      'Content-Type': mime[path.extname(target)] || 'application/octet-stream',
+      'Cache-Control': 'no-store'
+    });
     res.end(data);
   });
 }).listen(4173, '127.0.0.1');

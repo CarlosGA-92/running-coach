@@ -2122,7 +2122,7 @@
     location.protocol.startsWith('http')
   ) {
     navigator.serviceWorker
-      .register('sw.js')
+      .register('sw.js', { updateViaCache: 'none' })
       .catch(() => {});
   }
 

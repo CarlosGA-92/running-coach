@@ -15,7 +15,12 @@ module.exports = [
         setTimeout: 'readonly',
         globalThis: 'readonly',
         document: 'readonly',
-        localStorage: 'readonly'
+        localStorage: 'readonly',
+        navigator: 'readonly',
+        fetch: 'readonly',
+        caches: 'readonly',
+        Buffer: 'readonly',
+        Response: 'readonly'
       }
     },
     rules: js.configs.recommended.rules

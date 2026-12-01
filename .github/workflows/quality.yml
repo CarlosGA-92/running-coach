@@ -45,11 +45,22 @@ jobs:
       - name: Heuristic secret scan across Git history
         run: npm run check:secrets
 
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install Chromium and WebKit
+        run: npx playwright install --with-deps chromium webkit
 
       - name: Playwright functional and visual smoke tests
         run: npm run test:e2e
+
+      - name: Build isolated Pages-equivalent preview
+        run: npm run build:preview
+
+      - name: Upload isolated static preview
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        with:
+          name: running-coach-pr-preview
+          path: preview/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload Playwright report and screenshots
         if: always()

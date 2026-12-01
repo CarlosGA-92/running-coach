@@ -1,3 +1,5 @@
+---
+---
 <!doctype html>
 <html lang="es">
 <head>
@@ -8,18 +10,18 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Running Coach">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-180.png">
-<link rel="icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.webmanifest?v={{ site.github.build_revision }}">
+<link rel="apple-touch-icon" href="icon-180.png?v={{ site.github.build_revision }}">
+<link rel="icon" href="icon-192.png?v={{ site.github.build_revision }}">
+<link rel="stylesheet" href="style.css?v={{ site.github.build_revision }}">
 <title>Running Coach AI</title>
 </head>
 <body>
 <div id="app"></div>
 <div id="modal-root"></div>
 <div id="toast" role="status"></div>
-<script src="core.js?v=91"></script>
-<script src="app.js?v=91"></script>
-<script src="sync.js?v=91"></script>
+<script src="core.js?v={{ site.github.build_revision }}"></script>
+<script src="app.js?v={{ site.github.build_revision }}"></script>
+<script src="sync.js?v={{ site.github.build_revision }}"></script>
 </body>
 </html>
