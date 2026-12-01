@@ -19,8 +19,8 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 | Auditoría inicial | Completada | Inspección estática de arquitectura, cliente, Worker, PWA, D1 inferida, GitHub y Pages. |
 | Fase 1 — documentación y gobierno | Integrada | PR #1 integrado mediante squash en `main` (commit `c3c6578`). Documentación y reglas de gobierno publicadas. |
 | Fase 2 — base de calidad | Integrada | PR #2 integrado mediante squash en commit `07aa9d8`. `npm ci`, 10/10 unitarias, 3/3 E2E, Jekyll y allowlist de Pages verificados. Pages deployment #46641164881 completado con éxito. |
-| Fase 3 — protección PWA y pruebas | Integrada en main | PR #3 fusionado mediante squash en `333dd9597d7deb728376bb06270475f8e81335a4`; CI final 10/10 unitarias y 14/14 Playwright. Verificación de publicación live en Pages pendiente. | Versionado automático por SHA de Pages en HTML y SW, network-first para evitar mezclas, limpieza acotada de caches, datos preservados, E2E Chromium + WebKit 14/14 y preview aislado. Integración autorizada; iPhone físico pendiente tras publicar. |
-| Fase 4 — seguridad del Worker | En preparación en rama independiente | `security/phase-4-worker-hardening`; auditoría, correcciones incrementales, CSP y pruebas simuladas. PR en preparación; no integrar ni desplegar Worker sin autorización posterior. | Rama independiente. Auditoría OAuth/state/refresh, autenticación/autorización, interpolación HTML/XSS, CSP, abuso de endpoints y pruebas simuladas. No desplegar Worker ni cambiar producción. |
+| Fase 3 — protección PWA y pruebas | Integrada en main | Commit `333dd9597d7deb728376bb06270475f8e81335a4`; CI final documentado: 10/10 unitarias y 14/14 Playwright (Chromium 9/9, WebKit 5/5). Verificación live de Pages aún no confirmada; iPhone pendiente. |
+| Fase 4 — seguridad del Worker | Implementación en rama; CI pendiente | `security/phase-4-worker-hardening`; correcciones, CSP, documentación y 17 pruebas simuladas preparadas. Sin PR ni ejecución CI confirmada todavía. | No desplegar Worker, cambiar Cloudflare/D1, secretos, bindings ni permisos. |
 | Fase 5 — D1 y migraciones | Pendiente | Obtener esquema real en solo lectura, definir baseline y migraciones locales/staging; producción solo con aprobación explícita. |
 | Fase 6 — despliegue controlado | Pendiente | Pipeline Pages/Worker con staging y aprobación manual para producción; sin despliegue automático no aprobado. |
 | Fase 7 — operación y recuperación | Pendiente | Verificar backups/Time Travel, documentar recuperación y health/version endpoint. Cualquier coste requiere aprobación. |
@@ -50,7 +50,8 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - [x] Resolver el versionado PWA automático y añadir pruebas de actualización, offline, persistencia y caches ajenos.
 - [x] CI Chromium + WebKit y revisión final del PR #3: 14/14 E2E, 10/10 unitarias, lint, sintaxis, checker PWA y secret scan correctos.
 - [ ] Ampliar E2E a edición de sesión, registro de actividad, evaluación, peso y export/import con fixtures sintéticos.
-- [ ] Revisar endpoints sensibles del Worker y los puntos de inserción HTML.
+- [x] Auditoría estática de endpoints sensibles del Worker y puntos de inserción HTML.
+- [ ] Ejecutar CI de Fase 4 y revisar compatibilidad de Strava, rutas, estado multidispositivo, Intervals y Coach.
 - [ ] Obtener esquema D1 real mediante acceso de solo lectura autorizado.
 - [ ] Definir baseline/migraciones sin alterar datos existentes.
 - [ ] Definir staging y flujo de despliegue protegido.
@@ -154,3 +155,13 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - No se han aplicado migraciones D1, no se han cambiado bindings/secrets/rutas/permisos y no se ha desplegado ningún Worker.
 - Puerta de despliegue backend: obtener el script actualmente desplegado en Cloudflare, comparar SHA-256 con worker.js, reconciliar diferencias, registrar Version ID y validar el procedimiento de rollback documentado. Sin esa comprobación no se autoriza despliegue.
 
+
+
+### 2026-12-01 — Reanudación y preparación Fase 4
+- Verificación de GitHub: `main` contiene la integración de Fase 3 en `333dd9597d7deb728376bb06270475f8e81335a4`. No repetir merge. El estado live de Pages posterior al commit no se pudo confirmar con las herramientas disponibles.
+- Se reutiliza la rama existente `security/phase-4-worker-hardening` (no se crea otra rama). La rama `security/phase-4-worker-audit` está idéntica a `main` y no contiene trabajo adicional.
+- Corrección OAuth adicional: nonce aleatorio firmado HMAC queda vinculado a cookie host-only `__Host-rca_oauth` HttpOnly, Secure y SameSite=Lax; callback valida y limpia la cookie. Evita aceptar un state firmado generado en otro navegador.
+- Los ocho puntos de lectura JSON del Worker ahora limitan el stream mientras se consume, incluso si falta `Content-Length`. Se añadió test sintético de body chunked excesivo.
+- Suite Worker ampliada a 17 pruebas simuladas. Añadidos contratos de lectura de estado D1, biblioteca de rutas, Coach IA e Intervals.icu, además de OAuth, refresh, proxy Strava, rate limit, webhook y CORS.
+- Documentación de auditoría y pruebas actualizada. CI de esta rama aún pendiente de ejecutar; no afirmar resultados hasta que el PR dispare GitHub Actions.
+- No se ha accedido a Cloudflare, no se ha comparado ni descargado el Worker desplegado, no se ha modificado D1, bindings, secretos, permisos ni producción. El procedimiento de paridad SHA-256 y recuperación sigue siendo requisito previo a cualquier despliegue backend.
