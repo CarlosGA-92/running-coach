@@ -65,8 +65,9 @@ self.addEventListener('fetch', event => {
         }
         return response;
       } catch (_) {
-        return (await caches.match(request)) ||
-          (await caches.match('./index.html'));
+        const cache = await caches.open(CACHE_NAME);
+        return (await cache.match(request)) ||
+          (await cache.match('./index.html'));
       }
     })());
     return;
