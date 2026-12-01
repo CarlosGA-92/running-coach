@@ -63,3 +63,35 @@ Un rollback del Worker no revierte D1 ni KV. Cualquier backup/restauración de D
 - No conceder acceso de escritura para resolver errores de lectura.
 - Revocar inmediatamente el token si se expone o deja de ser necesario.
 - No integrar PR #4 ni desplegar Worker como parte de esta preparación.
+
+
+## Resultado de la primera ejecución (2026-12-01)
+- Workflow #46699375934 finalizado con éxito desde `main`, tras aprobación del entorno protegido. Job #142828296075 y todos sus pasos completados.
+- Según el resumen privado consultado por el usuario: `cool-base-171a` versión 18 con SHA-256 distinto de `main` y PR #4; `running-coach-mcp` versión 6 sin contraparte identificada en el repositorio.
+- El informe JSON de `GITHUB_STEP_SUMMARY` no está expuesto en los logs consultables por la integración GitHub. No se deben reconstruir ni inventar hashes, IDs de versión/despliegue o bindings que no se han recuperado.
+- Un SHA diferente no permite distinguir por sí solo entre cambios de código, empaquetado, saltos de línea o un artefacto de build distinto. La comparación actual es una comparación byte a byte de la respuesta del endpoint `content/v2`; no es una comparación semántica. Antes de certificar paridad, ejecutar una segunda lectura con el endpoint de descarga original y comparar ambos contenidos en memoria, además de normalizar solo diferencias no funcionales justificadas.
+- El contenido desplegado no se ha guardado como archivo ni como artefacto. La copia privada cifrada sigue pendiente y debe realizarse fuera del repositorio público y de GitHub Actions artifacts/logs.
+- El Account ID apareció en el log como variable de entorno. No es el API token, que sí quedó enmascarado; enmascarar también CF_ACCOUNT_ID en el siguiente ajuste del workflow.
+- PR #4 continúa abierto y sin integrar. No se ha desplegado ningún Worker ni se ha accedido a D1/KV.
+
+## Próxima fase propuesta: reconciliación y despliegue controlado
+1. Completar la comparación read-only y verificar metadatos exactos de la versión/deployment activo.
+2. Obtener la copia privada cifrada del Worker activo y validar su hash/restaurabilidad; conservarla fuera de GitHub público.
+3. Identificar la fuente original del Worker MCP o documentar que solo existe una fuente desplegada.
+4. Crear un workflow independiente de despliegue, manual-only, main-only, con environment protegido y aprobación por ejecución; usar Wrangler fijado y un token de escritura distinto del token read-only.
+5. Validar primero en staging/preview aislado. No desplegar producción hasta que haya PR revisado, backup y rollback verificables, pruebas aprobadas y autorización explícita.
+6. No incluir migraciones ni escrituras D1/KV en el pipeline de Worker. Esas operaciones requieren una fase y autorización separadas.
+
+
+## Metadatos de despliegue recibidos del informe privado
+- `cool-base-171a`: versión 18 al 100%, deployment creado 2026-11-30 por `quick_editor`; compatibility date `2026-11-16`, sin flags. Version 17 es la anterior inmediata. La versión 18 es candidata de rollback; no se ha ejecutado rollback ni se ha probado restauración.
+- Bindings del Worker principal (solo nombres/tipos): `AI: ai`, `DB: d1`, `APP_ORIGIN: plain_text`, `ALLOWED_STRAVA_ATHLETE_ID: plain_text`, `INTERVALS_ATHLETE_ID: plain_text`, `STRAVA_CLIENT_ID: plain_text`, `INTERVALS_API_KEY: secret_text`, `STRAVA_CLIENT_SECRET: secret_text`, `STRAVA_TOKEN_ENCRYPTION_KEY: secret_text`, `STRAVA_WEBHOOK_VERIFY_TOKEN: secret_text`. Ningún valor fue consultado.
+- `running-coach-mcp`: versión 6 al 100%, deployment creado 2026-11-25 por Wrangler; compatibility date `2026-10-27`, flag `global_fetch_strictly_public`.
+- Bindings MCP (solo nombres/tipos): `DB: d1`, `OAUTH_KV: kv_namespace`, `PRIVATE_KV: kv_namespace`, `ALLOWED_STRAVA_ATHLETE_ID: plain_text`, `MCP_BASE_URL: plain_text`, `MCP_OWNER_PASSWORD: secret_text`. Ningún valor fue consultado.
+- El informe privado contiene los identificadores exactos de las versiones y deployments. Se omiten aquí para no publicar más metadatos de producción de los necesarios.
+
+## Comparación de representaciones del script
+Cloudflare documenta:
+- `GET /accounts/{account_id}/workers/scripts/{script_name}/content/v2`: contenido del script.
+- `GET /accounts/{account_id}/workers/scripts/{script_name}`: descarga del script original, no JSON-encoded.
+El siguiente auditor read-only consultará ambas rutas, calculará hashes y tamaños en memoria y comparará bytes y finales de línea normalizados (CRLF/CR → LF) con `main` y PR #4. No guardará ni imprimirá el contenido. La normalización de finales de línea no basta para probar equivalencia semántica; cualquier otra diferencia requiere revisión privada.
