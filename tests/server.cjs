@@ -30,7 +30,7 @@ http.createServer((req, res) => {
     return;
   }
 
-  const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\\/+/, '');
+  const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   const target = path.resolve(root, relative);
   if (!target.startsWith(root + path.sep) && target !== root) {
     res.writeHead(403).end('Forbidden'); return;
@@ -41,8 +41,8 @@ http.createServer((req, res) => {
     let data = file;
     if (pathname === '/sw.js') {
       data = Buffer.from(file.toString('utf8')
-        .replace(/^---\\s*\\n---\\s*\\n/, '')
-        .replace(/const CACHE_VERSION = ['"]\\{\\{\\s*site\\.github\\.build_revision\\s*\\}\\}['"]/, "const CACHE_VERSION = '" + buildRevision + "'"));
+        .replace(/^---\s*\n---\s*\n/, '')
+        .replace(/const CACHE_VERSION = ['"]\{\{\s*site\.github\.build_revision\s*\}\}['"]/, "const CACHE_VERSION = '" + buildRevision + "'"));
     }
     res.writeHead(200, {
       'Content-Type': mime[path.extname(target)] || 'application/octet-stream',
