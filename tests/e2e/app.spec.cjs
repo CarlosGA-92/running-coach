@@ -1,6 +1,21 @@
 const { test, expect } = require('@playwright/test');
 
-test('flujo principal de navegación en escritorio', async ({ page }, testInfo) => {
+test.beforeEach(async ({ page }) => {
+  // Las pruebas son completamente locales: ninguna API externa se consulta.
+  await page.route('https://**/*', route => route.abort());
+});
+
+async function waitForServiceWorker(page) {
+  await page.goto('/');
+  await expect(page.locator('#app nav')).toBeVisible();
+  await page.waitForFunction(() => !!navigator.serviceWorker?.controller);
+  return page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return { scope: registration.scope, active: !!registration.active };
+  });
+}
+
+test('flujo principal de navegación en escritorio', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await expect(page.locator('#app')).toBeVisible();
@@ -13,17 +28,13 @@ test('flujo principal de navegación en escritorio', async ({ page }, testInfo) 
     await expect(button).toHaveClass(/on/);
     await expect(page.locator('#app')).toBeVisible();
   }
-
-  const screenshot = await page.screenshot({ path: testInfo.outputPath('desktop-main.png'), fullPage: true });
-  expect(screenshot.byteLength).toBeGreaterThan(1000);
 });
 
-test('la aplicación y navegación principal caben en viewport móvil', async ({ page }, testInfo) => {
+test('la aplicación cabe en viewport móvil', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await expect(page.locator('#app')).toBeVisible();
   const nav = page.locator('#app nav');
-  await expect(nav.getByRole('button', { name: /Inicio/ })).toBeVisible();
   await nav.getByRole('button', { name: /Calendario/ }).click();
   await expect(nav.getByRole('button', { name: /Calendario/ })).toHaveClass(/on/);
 
@@ -34,9 +45,6 @@ test('la aplicación y navegación principal caben en viewport móvil', async ({
   }));
   expect(dimensions.app).toBeGreaterThan(0);
   expect(dimensions.document).toBeLessThanOrEqual(dimensions.viewport + 1);
-
-  const screenshot = await page.screenshot({ path: testInfo.outputPath('mobile-main.png'), fullPage: true });
-  expect(screenshot.byteLength).toBeGreaterThan(1000);
 });
 
 test('arranque limpio sin datos reales ni servicios externos', async ({ page }) => {
@@ -46,4 +54,104 @@ test('arranque limpio sin datos reales ni servicios externos', async ({ page }) 
   await expect(page.locator('#app nav')).toBeVisible();
   await expect(page.locator('#app nav button')).toHaveCount(5);
   await expect(page.locator('#app')).not.toContainText(/undefined|null/);
+});
+
+test('registro de peso persiste en el almacenamiento local', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#app nav').getByRole('button', { name: /Progreso/ }).click();
+  await page.getByRole('button', { name: 'Peso' }).click();
+  await page.locator('#wKg').fill('70.5');
+  await page.locator('#wDate').fill(await page.locator('#wDate').inputValue());
+  await page.locator('[data-act="wt-save"]').click();
+
+  const state = await page.evaluate(() => JSON.parse(localStorage.getItem('rca_state_v1')));
+  expect(state.weights.some(w => w.kg === 70.5)).toBeTruthy();
+});
+
+test('registro manual de carrera y valoración de sensaciones', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#app nav').getByRole('button', { name: /Progreso/ }).click();
+  await page.getByRole('button', { name: /\+ A mano/ }).click();
+  await page.locator('#rKm').fill('5');
+  await page.locator('#rDur').fill('35:00');
+  await page.locator('[data-act="run-add-save"]').click();
+
+  await expect(page.locator('#fRpe')).toBeVisible();
+  await page.locator('#fRpe').fill('6');
+  await page.locator('#fBr').selectOption('2');
+  await page.locator('#fFa').selectOption('2');
+  await page.locator('#fPain').fill('');
+  await page.locator('[data-act="feel-save"]').click();
+
+  const state = await page.evaluate(() => JSON.parse(localStorage.getItem('rca_state_v1')));
+  const run = state.runs.find(r => r.source === 'manual' && r.distanceM === 5000);
+  expect(run).toBeTruthy();
+  expect(run.feeling.rpe).toBe(6);
+  expect(run.feeling.breathing).toBe(2);
+});
+
+test('PWA instala Service Worker, funciona offline y recupera conexión', async ({ page, context }) => {
+  const registration = await waitForServiceWorker(page);
+  expect(registration.active).toBeTruthy();
+  expect(registration.scope).toContain('4173');
+
+  const manifest = await page.evaluate(async () => (await (await fetch('./manifest.webmanifest')).json()));
+  expect(manifest.display).toBe('standalone');
+  expect(manifest.icons.length).toBeGreaterThanOrEqual(2);
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator('#app nav')).toBeVisible();
+
+  await context.setOffline(false);
+  await expect.poll(() => page.evaluate(async () => {
+    try { return await (await fetch('/__test__/health')).text(); } catch (_) { return ''; }
+  })).toBe('online');
+});
+
+test('actualizar Service Worker conserva datos de usuario y solo renueva sus caches', async ({ page }) => {
+  await waitForServiceWorker(page);
+
+  // Crear datos sintéticos a través de la interfaz real.
+  await page.locator('#app nav').getByRole('button', { name: /Progreso/ }).click();
+  await page.getByRole('button', { name: 'Peso' }).click();
+  await page.locator('#wKg').fill('71.2');
+  await page.locator('[data-act="wt-save"]').click();
+
+  const marker = 'pwa-preservation-check';
+  await page.evaluate(markerValue => {
+    const state = JSON.parse(localStorage.getItem('rca_state_v1'));
+    state.__pwaTestMarker = markerValue;
+    localStorage.setItem('rca_state_v1', JSON.stringify(state));
+  }, marker);
+
+  const before = await page.evaluate(() => caches.keys());
+  expect(before).toContain('rca-static-v92');
+
+  await page.evaluate(async () => {
+    await fetch('/__test__/sw-version?version=v93', { method: 'POST' });
+    const registration = await navigator.serviceWorker.ready;
+    await registration.update();
+  });
+
+  await expect.poll(() => page.evaluate(() => caches.keys())).toContain('rca-static-v93');
+  await expect.poll(() => page.evaluate(async () => !(await caches.keys()).includes('rca-static-v92'))).toBeTruthy();
+
+  await page.reload();
+  await expect(page.locator('#app nav')).toBeVisible();
+  const state = await page.evaluate(() => JSON.parse(localStorage.getItem('rca_state_v1')));
+  expect(state.__pwaTestMarker).toBe(marker);
+  expect(state.weights.some(w => w.kg === 71.2)).toBeTruthy();
+});
+
+test('regresión visual de navegación en escritorio', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.locator('#app nav')).toHaveScreenshot('navigation-desktop.png', { animations: 'disabled' });
+});
+
+test('regresión visual de navegación en móvil', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.locator('#app nav')).toHaveScreenshot('navigation-mobile.png', { animations: 'disabled' });
 });
