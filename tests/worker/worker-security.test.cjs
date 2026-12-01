@@ -235,7 +235,11 @@ test('proxy Strava verifica atleta, allowlist de paths y parámetros y responde 
   let activityRequests = 0;
   await withFetch(async url => {
     const target = String(url);
-    if (target === 'https://www.strava.com/api/v3/athlete') return jsonResponse({ id: 12345 });
+    if (target === 'https://www.strava.com/api/v3/athlete') return jsonResponse({ id: 12345, username: 'synthetic-runner' });
+    if (target === 'https://www.strava.com/api/v3/activities/987654')
+      return jsonResponse({ id: 987654, athlete: { id: 12345 }, name: 'Carrera sintética' });
+    if (target === 'https://www.strava.com/api/v3/activities/999999')
+      return jsonResponse({ id: 999999, athlete: { id: 99999 }, name: 'Actividad ajena' });
     if (target.startsWith('https://www.strava.com/api/v3/athlete/activities?')) {
       activityRequests++;
       return jsonResponse([{ id: 987654, sport_type: 'Run' }]);
@@ -253,9 +257,22 @@ test('proxy Strava verifica atleta, allowlist de paths y parámetros y responde 
     assert.deepEqual(await response.json(), [{ id: 987654, sport_type: 'Run' }]);
     assert.equal(activityRequests, 1);
 
+    const profile = await call('/api/athlete', { headers });
+    assert.equal(profile.status, 200);
+    assert.equal((await profile.json()).id, 12345);
+
+    const detail = await call('/api/activities/987654', { headers });
+    assert.equal(detail.status, 200);
+    assert.equal((await detail.json()).athlete.id, 12345);
+
+    const foreignDetail = await call('/api/activities/999999', { headers });
+    assert.equal(foreignDetail.status, 403);
+
     const badQuery = await call('/api/athlete/activities?page=1&per_page=100&all=true', { headers });
     assert.equal(badQuery.status, 400);
-    const badPath = await call('/api/athlete', { headers });
+    const badProfileQuery = await call('/api/athlete?all=true', { headers });
+    assert.equal(badProfileQuery.status, 400);
+    const badPath = await call('/api/athlete/123', { headers });
     assert.equal(badPath.status, 403);
     assert.equal(activityRequests, 1);
   });
