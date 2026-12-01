@@ -124,8 +124,13 @@ test('actualizar Service Worker conserva datos de usuario y solo renueva sus cac
   const marker = 'pwa-preservation-check';
   await page.evaluate(markerValue => localStorage.setItem('rca_pwa_test_marker', markerValue), marker);
 
+  await page.evaluate(async () => {
+    await caches.open('rca-v90');
+    await caches.open('unrelated-app-cache');
+  });
   const before = await page.evaluate(() => caches.keys());
   expect(before).toContain('rca-static-v92');
+  expect(before).toContain('rca-v90');
 
   await page.evaluate(async () => {
     await fetch('/__test__/sw-version?version=v93', { method: 'POST' });
@@ -135,6 +140,9 @@ test('actualizar Service Worker conserva datos de usuario y solo renueva sus cac
 
   await expect.poll(() => page.evaluate(() => caches.keys())).toContain('rca-static-v93');
   await expect.poll(() => page.evaluate(async () => !(await caches.keys()).includes('rca-static-v92'))).toBeTruthy();
+  const remainingCaches = await page.evaluate(() => caches.keys());
+  expect(remainingCaches).not.toContain('rca-v90');
+  expect(remainingCaches).toContain('unrelated-app-cache');
 
   await page.reload();
   await expect(page.locator('#app nav')).toBeVisible();
