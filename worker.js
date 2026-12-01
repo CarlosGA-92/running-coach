@@ -797,27 +797,22 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
       });
     }
 
-    // V10.1: permitir los streams GPS de una actividad concreta sin abrir
-    // el proxy a rutas arbitrarias de Strava. Solo lectura, mismo token.
-    if (url.pathname.startsWith('/api/') && req.method === 'GET') {
+    // Proxy Strava cerrado al atleta autorizado y a los dos recursos que usa la PWA.
+    if (url.pathname.startsWith('/api/')) {
+      if (req.method !== 'GET') return json({ error: 'Metodo no permitido.' }, 405);
+      if (req.headers.get('Origin') !== env.APP_ORIGIN) return json({ error: 'Origen no permitido.' }, 403);
       const path = url.pathname.slice(4);
       const isActivityStream = /^\/activities\/[1-9]\d{0,19}\/streams$/.test(path);
-      const isExistingRoute = /^\/(athlete|athlete\/activities|activities\/\d+)$/.test(path);
-      if (!isExistingRoute && !isActivityStream)
-        return json({ error: 'ruta no permitida' }, 403);
+      const isActivityList = path === '/athlete/activities';
+      if (!isActivityList && !isActivityStream) return json({ error: 'ruta no permitida' }, 403);
 
       const auth = req.headers.get('Authorization') || '';
-      if (isActivityStream) {
-        // El GPS es sensible: restringir al origen y al atleta autorizado.
-        if (req.headers.get('Origin') !== env.APP_ORIGIN)
-          return json({ error: 'Origen no permitido.' }, 403);
-        if (!env.ALLOWED_STRAVA_ATHLETE_ID)
-          return json({ error: 'Falta ALLOWED_STRAVA_ATHLETE_ID.' }, 503);
-        if (!/^Bearer [A-Za-z0-9_-]{10,}$/.test(auth))
-          return json({ error: 'Autoriza Strava.' }, 401);
+      if (!/^Bearer [A-Za-z0-9_-]{10,}$/.test(auth)) return json({ error: 'Autoriza Strava.' }, 401);
+      const identity = await verifyAllowedAthlete(auth, env);
+      if (identity.status) return json({ error: identity.error }, identity.status);
+      if (!await rate('strava-api:' + identity.id, 60)) return limited();
 
-        // Solo las series necesarias para el perfil de la ruta.
-        // Evita usar el Worker como proxy genérico de consultas a Strava.
+      if (isActivityStream) {
         const allowed = new Set(['latlng','altitude','distance','time','grade_smooth']);
         const names = (url.searchParams.get('keys') || '').split(',');
         if (names.length < 1 || names.length > allowed.size ||
@@ -825,23 +820,31 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
             [...url.searchParams.keys()].some(k => !['keys','key_by_type'].includes(k)) ||
             (url.searchParams.has('key_by_type') && url.searchParams.get('key_by_type') !== 'true'))
           return json({ error: 'Parametros de streams no permitidos.' }, 400);
-
-        const checked = await fetch('https://www.strava.com/api/v3/athlete', {
-          headers: { Authorization: auth }, cf: { cacheTtl: 0 }
-        }).catch(() => null);
-        if (!checked) return json({ error: 'No se pudo verificar Strava.' }, 502);
-        if (!checked.ok) return json({ error: 'Token Strava no autorizado.' }, 401);
-        const athlete = await checked.json().catch(() => null);
-        if (String(athlete?.id || '') !== String(env.ALLOWED_STRAVA_ATHLETE_ID).trim())
-          return json({ error: 'Cuenta Strava no autorizada.' }, 403);
+      } else {
+        if ([...url.searchParams.keys()].some(k => !['page','per_page'].includes(k)))
+          return json({ error: 'Parametros de actividades no permitidos.' }, 400);
+        const page = Number(url.searchParams.get('page') || 1);
+        const perPage = Number(url.searchParams.get('per_page') || 30);
+        if (!Number.isInteger(page) || page < 1 || page > 10 ||
+            !Number.isInteger(perPage) || perPage < 1 || perPage > 100)
+          return json({ error: 'Paginación no permitida.' }, 400);
       }
 
-      const r = await fetch('https://www.strava.com/api/v3' + path + url.search, {
-        headers: { Authorization: auth }
-      });
-      return new Response(r.body, {
-        status: r.status,
-        headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      let response;
+      try {
+        response = await fetch('https://www.strava.com/api/v3' + path + url.search, {
+          headers: { Authorization: auth },
+          cf: { cacheTtl: 0 },
+          signal: AbortSignal.timeout(15000)
+        });
+      } catch (_) { return json({ error: 'Strava no responde.' }, 502); }
+      return new Response(response.body, {
+        status: response.status,
+        headers: {
+          ...cors,
+          ...SECURITY_HEADERS,
+          'Content-Type': response.headers.get('Content-Type') || 'application/json; charset=utf-8'
+        }
       });
     }
 
