@@ -50,7 +50,7 @@
   const snap = () => ({ workouts: S.workouts, extras: S.extras, unavailable: S.unavailable, profile: S.profile, goal: S.goal, runs: S.runs });
 
   const ui = { tab: 'home', calMode: 'week', calAnchor: R.today(), calSel: R.today(), period: 30, filter: 'all', modal: null,
-    create: { text: '', kind: 'rodajeSuave', date: R.today(), preview: null }, busy: false, aiBusy: false, intervalsBusy: false, stravaMsg: '', pseg: 'runs', cmpA: '', cmpB: '', voiceListening:false, speakReplies:localStorage.getItem('rca_voice_reply') === 'yes' };
+    create: { text: '', kind: 'rodajeSuave', date: R.today(), preview: null }, busy: false, aiBusy: false, intervalsBusy: false, stravaMsg: '', pseg: 'runs', routeWorkoutId: '', cmpA: '', cmpB: '', voiceListening:false, speakReplies:localStorage.getItem('rca_voice_reply') === 'yes' };
 
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('on'), 3200); }
 
@@ -529,9 +529,63 @@
       <div class="btns"><button class="primary" data-act="route-save-new" data-id="${esc(id)}" ${v102.busy?'disabled':''}>Guardar nueva ruta</button></div>
     </div>`;
   }
+  /* ---- V10.3: recomendaciones explicables y de solo lectura ----
+     Se utiliza exclusivamente distancia y ascenso TOTAL de las rutas D1.
+     El perfil detallado por km no se almacena en la biblioteca V10.2. */
+  function v103Upcoming(){
+    const today=R.today(), limit=R.addDays(today,21);
+    return S.workouts.filter(w=>w.status==='planned' && w.date>=today && w.date<=limit)
+      .sort((a,b)=>a.date.localeCompare(b.date));
+  }
+  function v103RouteAssessment(w,route){
+    const plannedKm=R.distKm(w.items||[]);
+    const routeKm=Number(route.distanceM)/1000;
+    const ascent=Number(route.ascentM);
+    if(!(plannedKm>0) || !(routeKm>0) || !Number.isFinite(ascent) || ascent<0)
+      return {eligible:false,reason:'Datos insuficientes para comparar.'};
+    const diffKm=Math.abs(routeKm-plannedKm);
+    const tolerance=Math.max(.25,plannedKm*.15);
+    const grade=ascent/routeKm;
+    const speedwork=['intervalos','prueba'].includes(w.kind);
+    const gentle=['recuperacion','rodajeSuave'].includes(w.kind);
+    const ascentLimit=speedwork?8:gentle?15:22;
+    const ascentHigh=grade>ascentLimit;
+    const distanceBad=diffKm>tolerance;
+    const caution=[];
+    if(distanceBad)caution.push(`Distancia distinta: ${R.fmtKm(routeKm)} km frente a ${R.fmtKm(plannedKm)} km previstos.`);
+    if(ascentHigh)caution.push(`Desnivel acumulado de ${Math.round(grade)} m/km: puede dificultar mantener el esfuerzo previsto.`);
+    if(speedwork)caution.push('No se puede confirmar si los tramos de series son llanos: falta altitud por segmento en la biblioteca.');
+    const rank=Math.round(Math.max(0,100-65*diffKm/plannedKm-Math.max(0,grade-(speedwork?4:gentle?8:12))*2));
+    const eligible=!distanceBad&&!ascentHigh;
+    return {eligible,rank,reason:caution.join(' '),routeKm,grade,diffKm,
+      shortText:`${R.fmtKm(routeKm)} km · +${Math.round(ascent)} m · ${Math.round(grade)} m+/km`};
+  }
+  function v103RecommendationPanel(workout,withPicker=false){
+    const choices=v103Upcoming();
+    if(withPicker){
+      if(!choices.length)return `<div class="card"><h2>V10.3 · Ruta para mi entrenamiento</h2><div class="sub">No hay sesiones pendientes en los proximos 21 dias. No se modificara el calendario.</div></div>`;
+      if(!workout || !choices.some(w=>w.id===workout.id))workout=choices[0];
+    }
+    if(!workout)return '';
+    const selector=withPicker?`<label for="v103Workout">Entrenamiento previsto</label><select id="v103Workout" data-ui="routeWorkoutId">${choices.map(w=>`<option value="${esc(w.id)}" ${w.id===workout.id?'selected':''}>${esc(R.longDate(w.date))} · ${esc(w.title)}</option>`).join('')}</select>`:'';
+    const heading=`<h2>V10.3 · Que ruta elegir</h2>${selector}<div class="sub small" style="margin-top:7px">${esc(workout.title)} · ${R.fmtKm(R.distKm(workout.items||[]))} km previstos (incluidos calentamiento y descansos).</div>`;
+    if(!v102.loaded)return `<div class="card">${heading}<div class="sub" style="margin-top:9px">Carga las rutas de D1 para compararlas con esta sesion.</div><div class="btns"><button data-act="routes-load" ${v102.loading?'disabled':''}>${v102.loading?'Cargando…':'Consultar mis rutas'}</button></div>${v102.error?`<div class="note warn">${esc(v102.error)}</div>`:''}</div>`;
+    if(!v102.routes.length)return `<div class="card">${heading}<div class="note">Aun no hay rutas guardadas. Se mostraran aqui cuando guardes una carrera desde Ver recorrido.</div></div>`;
+    const assessed=v102.routes.map(r=>({route:r,...v103RouteAssessment(workout,r)}));
+    const suitable=assessed.filter(r=>r.eligible).sort((a,b)=>b.rank-a.rank).slice(0,3);
+    const intro=suitable.length
+      ? `<div class="note good">${suitable.length===1?'Hay una ruta candidata.':'Hay '+suitable.length+' rutas candidatas.'} Revisa sus limitaciones antes de salir.</div>`
+      : `<div class="note warn">Ninguna ruta guardada encaja suficientemente con esta sesion. No recomendamos acortar, alargar ni cambiar los bloques para adaptarlos a una ruta.</div>`;
+    const shown=suitable.length?suitable:assessed.sort((a,b)=>a.diffKm-b.diffKm).slice(0,2);
+    const rows=shown.map(x=>`<div class="item" style="display:block"><b>${esc(x.route.name)}</b><div class="sub small">${esc(x.shortText||'Datos de ruta incompletos')}</div><div class="sub small" style="margin-top:5px">${x.eligible?'Candidata por distancia y desnivel global.':'No aconsejada para esta sesion.'} ${esc(x.reason||'No se aprecian discrepancias importantes en las metricas globales.')}</div></div>`).join('');
+    return `<div class="card">${heading}${intro}${rows}<div class="sub small" style="margin-top:8px">Criterio provisional: distancia ±15 % (minimo 250 m); desnivel acumulado por km. No conocemos las pendientes de cada tramo, el estado del suelo ni las condiciones actuales. La eleccion no modifica el plan ni envia rutas al Apple Watch.</div></div>`;
+  }
+
   function v102Library(){
     if(!v102.loaded) return `<div class="card"><h2>Mis rutas</h2><div class="sub">Biblioteca independiente del calendario, sincronizada con D1.</div><button class="primary" data-act="routes-load">${v102.loading?'Cargando…':'Cargar mis rutas'}</button>${v102.error?`<div class="note warn">${esc(v102.error)}</div>`:''}</div>`;
-    return `<div class="card"><h2>Mis rutas · ${v102.routes.length}</h2><div class="sub small">Cada carrera se asocia tras tu confirmacion; otras carreras parecidas no se vinculan solas.</div>
+    const pending=v103Upcoming();
+    const current=pending.find(w=>w.id===ui.routeWorkoutId)||pending[0]||null;
+    return `${v103RecommendationPanel(current,true)}<div class="card"><h2>Mis rutas · ${v102.routes.length}</h2><div class="sub small">Cada carrera se asocia tras tu confirmacion; otras carreras parecidas no se vinculan solas.</div>
       <div class="btns"><button data-act="routes-refresh">Actualizar desde la nube</button></div></div>
       ${v102.routes.length?v102.routes.map(x=>{
         const count=v102.links.filter(l=>l.route_id===x.id).length;
@@ -1337,6 +1391,7 @@
     return `<h1>Entrenar</h1>
     ${w ? `<div class="card"><h2>${w.date === t ? 'Sesión de hoy' : 'Próxima sesión'}</h2><h3>${esc(w.title)}</h3><div class="sub">${R.longDate(w.date)} · ${wkSummary(w)}</div><div style="margin-top:8px">${blocksHtml(w.items)}</div>
       ${w.notes ? `<div class="note">${esc(w.notes)}</div>` : ''}${intervalsStatus(w)}<div class="btns"><button data-act="wk-open" data-id="${w.id}">Ver / editar</button>${intervalsButton(w)}</div></div>${sessionExpectationHtml(w)}` : '<div class="card sub">No hay sesiones pendientes.</div>'}
+    ${w?v103RecommendationPanel(w):''}
     <div class="card"><h2>Crear sesión escribiendo una frase</h2>
       <div class="sub small">Ejemplos: «5x2 min a 7:30 con 2 min caminando» · «10 min calentando, 20 min a 8:00, 5 min enfriando» · «6x30 s a 7:00 con 90 s caminando». El ritmo se da en min:seg o en km/h («a 9 km/h»). Sin ritmo, usa el tuyo cómodo (${R.fmtPace(S.profile.easyPace)}).</div>
       <textarea data-ui="create.text" placeholder="Escribe la sesión…">${esc(c.text)}</textarea>
