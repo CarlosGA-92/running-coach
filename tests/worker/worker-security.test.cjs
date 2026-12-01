@@ -51,6 +51,13 @@ function jsonResponse(value, status = 200) {
   });
 }
 
+function oauthCookie(response) {
+  const header = response.headers.get('Set-Cookie') || '';
+  const match = /__Host-rca_oauth=([^;]+)/.exec(header);
+  assert.ok(match, 'OAuth start must set a host-only state cookie');
+  return '__Host-rca_oauth=' + match[1];
+}
+
 test('OAuth firma state, limita return al origen de la app y rechaza state manipulado', async () => {
   await withFetch(async () => { throw new Error('No debe llamar a servicios externos'); }, async () => {
     const external = await call('/auth?return=' + encodeURIComponent('https://evil.example/'), {
@@ -69,6 +76,9 @@ test('OAuth firma state, limita return al origen de la app y rechaza state manip
     const cookie = started.headers.get('Set-Cookie');
     assert.match(cookie, /^__Host-rca_oauth=[A-Za-z0-9_-]+; Path=\/; Max-Age=900; HttpOnly; Secure; SameSite=Lax$/);
 
+    const cookie = oauthCookie(started);
+    const noCookie = await call('/callback?code=synthetic-code&state=' + encodeURIComponent(state));
+    assert.equal(noCookie.status, 400);
     const parts = state.split('.');
     const signature = (parts[1][0] === 'A' ? 'B' : 'A') + parts[1].slice(1);
     const tampered = parts[0] + '.' + signature;
@@ -115,6 +125,7 @@ test('callback OAuth normal vuelve al mismo origen y entrega el paquete en el fr
     assert.equal(target.searchParams.get('from'), 'oauth');
     assert.match(target.hash, /^#strava=/);
     assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    assert.match(response.headers.get('Set-Cookie') || '', /Max-Age=0/);
   });
 });
 
@@ -140,6 +151,7 @@ test('callback OAuth manual devuelve CSP nonce y no usa handlers inline', async 
     const policy = response.headers.get('Content-Security-Policy') || '';
     assert.match(policy, /script-src 'nonce-[A-Za-z0-9_-]+'/);
     assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    assert.match(response.headers.get('Set-Cookie') || '', /Max-Age=0/);
     const html = await response.text();
     assert.match(html, /<script nonce=/);
     assert.doesNotMatch(html, /\sonclick\s*=/i);
