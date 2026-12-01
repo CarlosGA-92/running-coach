@@ -48,10 +48,16 @@ test('payload HTML sintético en el estado no crea elementos ejecutables', async
   await page.goto('/');
   const payload = '"><img src=x onerror=window.__rcaXss=1>';
   await page.evaluate(value => {
-    const state = JSON.parse(localStorage.getItem('rca_state_v1'));
-    state.goal.title = value;
-    if (Array.isArray(state.goals) && state.goals[0]) state.goals[0].title = value;
-    state.notes = [value];
+    const profile = window.RCA.defaultProfile();
+    const goal = window.RCA.defaultGoal();
+    goal.title = value;
+    const plan = window.RCA.generatePlan(profile, goal, new Set(), { date: window.RCA.today(), hour: 0 });
+    const state = {
+      v: 1, profile, goal, goals: [goal], weights: [], workouts: plan.workouts,
+      extras: plan.extras, unavailable: [], runs: [], chat: [], notes: [value],
+      strava: { worker: '', tokens: null, lastSync: null, lastAutoAttempt: null },
+      weeklyDecisions: {}, intervals: { sent: {} }, savedAt: null
+    };
     if (state.workouts[0]) state.workouts[0].id = value;
     localStorage.setItem('rca_state_v1', JSON.stringify(state));
   }, payload);
