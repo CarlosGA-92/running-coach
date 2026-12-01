@@ -67,6 +67,10 @@ def as_list(value):
     if isinstance(value, list):
         return value
     if isinstance(value, dict):
+        # Cloudflare wraps these paginated collections in result.items/deployments.
+        for key in ("items", "deployments"):
+            if isinstance(value.get(key), list):
+                return value[key]
         return [value]
     return []
 
