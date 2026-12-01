@@ -109,6 +109,37 @@ async function allowRate(env, key, limit = 60, windowMs = 60000, delta = 1) {
   return true;
 }
 
+const athleteIdentityCache = new Map();
+async function verifyAllowedAthlete(auth, env) {
+  if (!env.ALLOWED_STRAVA_ATHLETE_ID) return { status: 503, error: 'Falta ALLOWED_STRAVA_ATHLETE_ID.' };
+  const token = auth.replace(/^Bearer\s+/, '');
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
+  const cacheKey = bytesToB64url(digest);
+  const cached = athleteIdentityCache.get(cacheKey);
+  if (cached && cached.expires > Date.now()) return { id: cached.id };
+  let response;
+  try {
+    response = await fetch('https://www.strava.com/api/v3/athlete', {
+      headers: { Authorization: auth },
+      cf: { cacheTtl: 0 },
+      signal: AbortSignal.timeout(12000)
+    });
+  } catch (_) {
+    return { status: 502, error: 'No se pudo verificar Strava.' };
+  }
+  if (!response.ok) return { status: response.status === 401 ? 401 : 502, error: 'No se pudo verificar la sesión de Strava.' };
+  const athlete = await response.json().catch(() => null);
+  const id = String(athlete?.id || '');
+  if (id !== String(env.ALLOWED_STRAVA_ATHLETE_ID).trim()) return { status: 403, error: 'Cuenta Strava no autorizada.' };
+  athleteIdentityCache.set(cacheKey, { id, expires: Date.now() + 60000 });
+  if (athleteIdentityCache.size > 500) {
+    for (const [key, value] of athleteIdentityCache) {
+      if (value.expires <= Date.now()) athleteIdentityCache.delete(key);
+    }
+  }
+  return { id };
+}
+
 
 // Convierte la estructura original del coach (min + km/h, con repeticiones)
 // a la sintaxis oficial de entrenamientos de Intervals.icu.
