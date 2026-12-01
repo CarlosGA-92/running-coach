@@ -58,4 +58,4 @@ if (errors.length) {
   process.stderr.write('[ERROR] Inconsistencias PWA:\n' + errors.map(x => ' - ' + x).join('\n') + '\n');
   process.exit(1);
 }
-process.stdout.write('[OK] Versión PWA común ' + cacheVersion[1] + '; recursos HTML/precache alineados; limpieza limitada a caches propios; almacenamiento local fuera del Service Worker.\n');
+process.stdout.write('[OK] Versión PWA automática desde site.github.build_revision + '; recursos HTML/precache alineados; limpieza limitada a caches propios; almacenamiento local fuera del Service Worker.\n');
