@@ -147,7 +147,7 @@ Workflow #46649454909: **correcto**.
 
 ## Fase 4 — pruebas de seguridad y compatibilidad del Worker
 
-`npm run test:worker` cubre 18 escenarios sintéticos:
+`npm run test:worker` cubre 19 escenarios sintéticos:
 - OAuth: firma HMAC, retorno same-origin, binding del nonce a cookie HttpOnly/Secure/SameSite=Lax, rechazo de state sin cookie o manipulado y limpieza al completar.
 - Refresh: rechazo de origen/token inválido, contrato de respuesta y límite de body incluso cuando la petición llega como stream sin `Content-Length`.
 - Proxy Strava: perfil, lista de actividades, detalle de actividad y streams GPS; origen, bearer, atleta permitido, allowlist de parámetros y rechazo de detalles de otro atleta.
