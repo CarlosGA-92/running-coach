@@ -13,13 +13,14 @@ npm ci
 npm run check:syntax
 npm run lint
 npm run test:unit
+npm run test:worker
 npm run check:pwa
 npm run check:secrets
 npx playwright install chromium webkit
 npm run test:e2e
 ```
 
-`npm test` ejecuta sintaxis, pruebas unitarias y comprobación PWA. `npm ci` instala exactamente el árbol de dependencias de `package-lock.json` (lockfile v3); no ejecutar `npm install` en CI. ESLint, la detección de secretos y E2E se ejecutan como pasos independientes en CI.
+`npm test` ejecuta sintaxis, pruebas unitarias, pruebas simuladas del Worker y comprobación PWA. `npm run test:worker` importa `worker.js` como módulo y simula `fetch`, D1 y Workers AI; nunca usa servicios reales. `npm ci` instala exactamente el árbol de dependencias de `package-lock.json` (lockfile v3); no ejecutar `npm install` en CI. ESLint, la detección de secretos y E2E se ejecutan como pasos independientes en CI.
 
 ## Análisis estático
 
@@ -142,3 +143,16 @@ Workflow #46649454909: **correcto**.
 - La CSP se aplica solo en la rama de preparación. connect-src https: se mantiene amplio por la URL configurable del Worker; estrecharlo requiere confirmar el origen real usado por la PWA.
 - No se hacen migraciones D1 ni cambios de Cloudflare. El Worker no se despliega desde esta fase.
 
+
+
+## Fase 4 — pruebas de seguridad y compatibilidad del Worker
+
+`npm run test:worker` cubre 17 escenarios sintéticos:
+- OAuth: firma HMAC, retorno same-origin, binding del nonce a cookie HttpOnly/Secure/SameSite=Lax, rechazo de state sin cookie o manipulado y limpieza al completar.
+- Refresh: rechazo de origen/token inválido, contrato de respuesta y límite de body incluso cuando la petición llega como stream sin `Content-Length`.
+- Proxy Strava: origen, bearer, atleta permitido, rutas y parámetros permitidos.
+- Compatibilidad: lectura de estado D1 multidispositivo, biblioteca de rutas, Coach IA y publicación de sesiones Run en Intervals.icu con respuestas simuladas.
+- Rate limit, webhook V4 con D1/token cifrado sintéticos y preflight CORS/cabeceras.
+- Playwright comprueba que la CSP propuesta permite el arranque y navegación y que payloads HTML sintéticos no generan elementos ejecutables.
+
+Los tests no demuestran compatibilidad con el Worker desplegado ni con servicios reales. El resultado de CI está pendiente hasta ejecutar el workflow en el PR de Fase 4.
