@@ -360,6 +360,47 @@ test('sincronización multidispositivo conserva el contrato de lectura de estado
   });
 });
 
+test('sincronización multidispositivo conserva el contrato de guardado con control de revisión', async () => {
+  const state = {
+    v: 1, profile: {}, goal: {}, goals: [], workouts: [{ id: 'synthetic-workout' }],
+    runs: [{ id: 'synthetic-run' }], extras: [], weights: [], unavailable: [], notes: []
+  };
+  let savedArgs;
+  const db = {
+    prepare(sql) {
+      assert.match(sql, /UPDATE running_coach_state SET revision=revision\+1/);
+      return {
+        bind(...args) {
+          savedArgs = args;
+          return { run: async () => ({ meta: { changes: 1 } }) };
+        }
+      };
+    }
+  };
+  await withFetch(async url => {
+    assert.equal(String(url), 'https://www.strava.com/api/v3/athlete');
+    return jsonResponse({ id: 12345 });
+  }, async () => {
+    const response = await call('/state', {
+      method: 'PUT',
+      headers: {
+        Origin: APP_ORIGIN,
+        Authorization: 'Bearer state-write-token',
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': 'state-write-test'
+      },
+      body: JSON.stringify({ state, expectedRevision: 7 })
+    }, { DB: db });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.ok, true);
+    assert.equal(result.revision, 8);
+    assert.deepEqual(JSON.parse(savedArgs[0]), state);
+    assert.equal(savedArgs[2], '12345');
+    assert.equal(savedArgs[3], 7);
+  });
+});
+
 test('biblioteca de rutas conserva el contrato de lectura y filtra por atleta', async () => {
   const db = {
     prepare(sql) {
