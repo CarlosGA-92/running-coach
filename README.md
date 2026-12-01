@@ -34,6 +34,7 @@ Requisitos: Node.js 22 o superior y npm. No se requiere Cloudflare, D1, Strava n
 ```sh
 npm install
 npm run check:syntax
+npm run lint
 npm run test:unit
 npm run check:pwa
 npm run check:secrets
@@ -41,6 +42,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
+- `lint`: ESLint sobre scripts, tests y configuración de Playwright (no sobre la aplicación existente para evitar una refactorización fuera de alcance).
 - `check:syntax`: analiza sintácticamente los JavaScript de cliente y Worker.
 - `test:unit`: ejecuta pruebas Node.js sobre lógica pura de `core.js`.
 - `check:pwa`: comprueba que los scripts y estilos locales declarados en HTML estén en el precache del Service Worker y que sus versiones coincidan. Actualmente puede emitir un aviso por el desajuste histórico v91/v90; no cambia los recursos.

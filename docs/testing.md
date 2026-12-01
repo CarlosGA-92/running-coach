@@ -11,6 +11,7 @@ No se requieren credenciales, Cloudflare, D1 ni conexiones reales a Strava o Int
 ```sh
 npm install
 npm run check:syntax
+npm run lint
 npm run test:unit
 npm run check:pwa
 npm run check:secrets
@@ -18,7 +19,11 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-`npm test` ejecuta sintaxis, pruebas unitarias y comprobación PWA. La detección de secretos y E2E se ejecutan como pasos independientes en CI.
+`npm test` ejecuta sintaxis, pruebas unitarias y comprobación PWA. ESLint, la detección de secretos y E2E se ejecutan como pasos independientes en CI.
+
+## Análisis estático
+
+ESLint está fijado como dependencia de desarrollo y se aplica a los scripts, tests y configuración de Playwright añadidos en esta fase. No se aplica a `app.js`, `core.js`, `sync.js` ni `worker.js` para evitar que una fase de infraestructura introduzca una limpieza masiva o cambios en la lógica existente.
 
 ## Cobertura unitaria actual
 Las pruebas usan Node.js Test Runner y cargan directamente `core.js`, que exporta la lógica de dominio sin DOM. Se cubren:
