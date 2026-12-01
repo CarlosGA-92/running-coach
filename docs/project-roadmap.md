@@ -18,8 +18,8 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 |---|---|---|
 | Auditoría inicial | Completada | Inspección estática de arquitectura, cliente, Worker, PWA, D1 inferida, GitHub y Pages. |
 | Fase 1 — documentación y gobierno | Integrada | PR #1 integrado mediante squash en `main` (commit `c3c6578`). Documentación y reglas de gobierno publicadas. |
-| Fase 2 — base de calidad | Lista para integrar | PR #2 abierto; `package-lock.json` auténtico (lockfile v3, 91 paquetes), `npm ci`, Jekyll y allowlist de Pages verificados en Actions. CI final en curso. |
-| Fase 3 — protección PWA y pruebas | Pendiente | Corregir desajuste de caché y añadir pruebas de instalación/actualización/offline, baselines visuales y más flujos E2E. No cambiar lógica deportiva. |
+| Fase 2 — base de calidad | Integrada | PR #2 integrado mediante squash en commit `07aa9d8`. `npm ci`, 10/10 unitarias, 3/3 E2E, Jekyll y allowlist de Pages verificados. Pages deployment #46641164881 completado con éxito. |
+| Fase 3 — protección PWA y pruebas | En curso · PR pendiente | Rama independiente `pwa/phase-3-offline-resilience`. Versión común, cache seguro y pruebas PWA/E2E/visuales en desarrollo. No cambiar lógica deportiva. |
 | Fase 4 — seguridad del Worker | Pendiente | Revisar OAuth, refresh, rate limiting, XSS, CSP, webhooks y privacidad GPS; cambios incrementales y pruebas. |
 | Fase 5 — D1 y migraciones | Pendiente | Obtener esquema real en solo lectura, definir baseline y migraciones locales/staging; producción solo con aprobación explícita. |
 | Fase 6 — despliegue controlado | Pendiente | Pipeline Pages/Worker con staging y aprobación manual para producción; sin despliegue automático no aprobado. |
@@ -85,3 +85,12 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - Workflow temporal `.github/workflows/temporary-lock-and-jekyll.yml` eliminado después de las comprobaciones.
 - Run Jekyll: #46640667075 completado con éxito. CI con npm ci: #46640673071; sintaxis, ESLint, unit tests, checker PWA y escaneo heurístico ya pasaron; Chromium/E2E todavía en ejecución al actualizar este registro.
 - No se tocaron archivos funcionales de la aplicación ni se realizaron conexiones a Strava, Cloudflare o D1.
+
+
+### 2026-12-01 — Fase 2 integrada y Fase 3 iniciada
+- PR #2 integrado mediante squash: commit `07aa9d89ba58c71dc45374367a65c7c24afba025`.
+- Workflow final #46640903526: `npm ci` correcto; sintaxis 5/5, ESLint correcto, unitarias 10/10, comprobación PWA de Fase 2 y escaneo heurístico correctos, Playwright Chromium 3/3. El checker PWA anterior era informativo; la Fase 3 lo convierte en bloqueante.
+- Jekyll/allowlist run #46640667075 correcto; Pages deployment #46641164881 completado con éxito.
+- Fase 3 en rama `pwa/phase-3-offline-resilience`, basada en el merge de Fase 2. Primeros cambios: retirar query strings duplicadas de `index.html`, `CACHE_VERSION` único `v92`, Service Worker que elimina solo caches `rca-static-*` anteriores y no toca localStorage/IndexedDB, registro `updateViaCache: none`, checker PWA bloqueante y servidor de tests con simulación local de actualización.
+- Tests añadidos: registro de peso, carrera manual y sensaciones, instalación/prerrequisitos PWA, offline/recuperación, actualización con conservación del estado local y dos regresiones visuales de navegación.
+- No se conectan servicios reales ni se toca Cloudflare/D1. Falta validar el comportamiento real en iPhone.
