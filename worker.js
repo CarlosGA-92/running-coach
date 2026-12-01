@@ -396,6 +396,7 @@ export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     const cors = {
+      ...SECURITY_HEADERS,
       'Access-Control-Allow-Origin': env.APP_ORIGIN,
       'Access-Control-Allow-Headers': 'Authorization, Content-Type',
       'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
@@ -405,7 +406,9 @@ export default {
     const v4 = await v4Handle(req,env,ctx,url,cors);
     if(v4) return v4;
 
-    const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+    const json = (o, status = 200, extraHeaders = {}) => new Response(JSON.stringify(o), { status, headers: { ...cors, ...extraHeaders, 'Content-Type': 'application/json; charset=utf-8' } });
+    const limited = () => json({ error: 'Demasiadas peticiones. Espera un minuto y vuelve a intentarlo.' }, 429, { 'Retry-After': '60' });
+    const rate = async (key, max = 60, delta = 1) => await allowRate(env, key, max, 60000, delta);
 
     // V10.2: biblioteca de rutas aislada del estado/calendario de Running Coach.
     if (url.pathname === '/routes' || url.pathname === '/routes/link') {
