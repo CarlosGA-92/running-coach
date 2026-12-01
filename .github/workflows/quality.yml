@@ -39,6 +39,9 @@ jobs:
       - name: Unit tests
         run: npm run test:unit
 
+      - name: Worker security tests with mocked services
+        run: npm run test:worker
+
       - name: PWA asset version consistency
         run: npm run check:pwa
 
