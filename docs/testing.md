@@ -137,7 +137,7 @@ Workflow #46649454909: **correcto**.
 
 ## Fase 4 — seguridad Worker, CSP y XSS (rama independiente)
 - npm run test:worker ejecuta pruebas Node sobre el Worker importado como módulo ESM, con fetch, D1 y AI simulados. No usa tokens, Strava, Intervals, Cloudflare ni D1 reales.
-- Casos cubiertos: firma/alteración de OAuth state, retorno limitado al origen, callback manual con CSP nonce, renovación válida y rechazo de origen/token inválido, allowlist del proxy Strava, verificación del atleta, rate limit de Coach IA y cabeceras CORS/seguridad.
+- Casos cubiertos: firma/alteración de OAuth state, cookie __Host- HttpOnly/SameSite=Lax, retorno limitado al origen, callback manual con CSP nonce, renovación válida y rechazo de origen/token inválido, allowlist del proxy Strava, verificación del atleta, rate limit de Coach IA y cabeceras CORS/seguridad.
 - Webhook V4: fixture D1 sintético y token cifrado de prueba; confirma que un borrado solo se aplica cuando Strava devuelve 404, elimina la carrera vinculada y conserva la sesión planificada.
 - Playwright incluye prueba de que la CSP propuesta permite arranque y navegación sin violaciones, y una prueba de payload HTML sintético en título/notas/ID que no debe crear elementos ejecutables.
 - La CSP se aplica solo en la rama de preparación. connect-src https: se mantiene amplio por la URL configurable del Worker; estrecharlo requiere confirmar el origen real usado por la PWA.
