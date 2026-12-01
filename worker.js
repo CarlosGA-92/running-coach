@@ -233,20 +233,40 @@ const v4VerifiedAthlete=async (req,env) => {
   return String(a?.id)===V4_ID(env);
 };
 async function v4TokensFresh(env){
-  const row=await env.DB.prepare('SELECT refresh_cipher FROM rc_v4_credentials WHERE athlete_id=?').bind(V4_ID(env)).first();
-  if(!row) return null;
-  // Solo se renueva cuando el access token en memoria está cerca de caducar; la rotación se persiste con compare-and-swap.
+ let row=await env.DB.prepare('SELECT refresh_cipher FROM rc_v4_credentials WHERE athlete_id=?').bind(V4_ID(env)).first();
+ if(!row)return null;
+ // Relee la fila una vez si otra isolate rota el token entre lectura y canje.
+ for(let attempt=0;attempt<2;attempt++){
   const refresh=await v4Dec(env,row.refresh_cipher);
-  const r=await fetch('https://www.strava.com/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:env.STRAVA_CLIENT_ID,client_secret:env.STRAVA_CLIENT_SECRET,grant_type:'refresh_token',refresh_token:refresh}),signal:AbortSignal.timeout(15000)});
-  if(!r.ok) throw Error('STRAVA_REFRESH_'+r.status);
-  const tokens=await r.json();
-  if(!tokens.access_token || !tokens.refresh_token) throw Error('STRAVA_TOKENS_INVALID');
-  // Concurrency guard: a stale refresh must not replace the newer rotated token.
+  let response;
+  try{
+   response=await fetch('https://www.strava.com/oauth/token',{
+    method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:new URLSearchParams({client_id:env.STRAVA_CLIENT_ID,client_secret:env.STRAVA_CLIENT_SECRET,grant_type:'refresh_token',refresh_token:refresh}),
+    signal:AbortSignal.timeout(15000)
+   });
+  }catch(_){
+   const latest=await env.DB.prepare('SELECT refresh_cipher FROM rc_v4_credentials WHERE athlete_id=?').bind(V4_ID(env)).first();
+   if(attempt===0&&latest&&latest.refresh_cipher!==row.refresh_cipher){row=latest;continue;}
+   throw Error('STRAVA_REFRESH_NETWORK');
+  }
+  if(!response.ok){
+   const latest=await env.DB.prepare('SELECT refresh_cipher FROM rc_v4_credentials WHERE athlete_id=?').bind(V4_ID(env)).first();
+   if(attempt===0&&latest&&latest.refresh_cipher!==row.refresh_cipher){row=latest;continue;}
+   throw Error('STRAVA_REFRESH_'+response.status);
+  }
+  const tokens=await response.json();
+  if(typeof tokens.access_token!=='string'||typeof tokens.refresh_token!=='string'||!Number.isFinite(Number(tokens.expires_at)))
+   throw Error('STRAVA_TOKENS_INVALID');
   const cipher=await v4Enc(env,tokens.refresh_token);
   const updated=await env.DB.prepare('UPDATE rc_v4_credentials SET refresh_cipher=?,updated_at=? WHERE athlete_id=? AND refresh_cipher=?')
-    .bind(cipher,new Date().toISOString(),V4_ID(env),row.refresh_cipher).run();
-  if(!updated.meta.changes) throw Error('STRAVA_REFRESH_RACE_RETRY');
-  return {access_token:tokens.access_token,expires_at:tokens.expires_at};
+   .bind(cipher,new Date().toISOString(),V4_ID(env),row.refresh_cipher).run();
+  if(updated.meta.changes)return {access_token:tokens.access_token,expires_at:Number(tokens.expires_at)};
+  const latest=await env.DB.prepare('SELECT refresh_cipher FROM rc_v4_credentials WHERE athlete_id=?').bind(V4_ID(env)).first();
+  if(attempt===0&&latest&&latest.refresh_cipher!==row.refresh_cipher){row=latest;continue;}
+  throw Error('STRAVA_REFRESH_RACE_RETRY');
+ }
+ throw Error('STRAVA_REFRESH_RACE_RETRY');
 }
 const v4AccessCache = new Map();
 const v4RefreshFlights = new Map();
