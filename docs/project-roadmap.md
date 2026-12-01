@@ -144,7 +144,7 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - **Publicación live de GitHub Pages no confirmada de forma independiente**: el entorno de revisión no ha podido consultar el deployment ni recuperar la URL pública. El código está integrado en main, pero no se afirma que la versión nueva ya esté servida. No borrar ni reinstalar la PWA del iPhone. Antes de probar actualización en el dispositivo, confirmar que Pages sirve el SHA nuevo.
 - No se ha realizado todavía ninguna prueba física en iPhone/Safari.
 - Fase 4 en rama security/phase-4-worker-hardening, basada en el merge de Fase 3. Hallazgos prioritarios y cambios preparados:
-  - HMAC + nonce + caducidad para OAuth state; return limitado al origen de la app.
+  - HMAC + nonce + caducidad para OAuth state, vinculado a cookie __Host- HttpOnly/SameSite=Lax; return limitado al origen de la app.
   - /refresh limitado a origen, método, tamaño y formato; respuestas no-store.
   - Proxy /api limitado a los endpoints usados por la app, atleta autorizado, query allowlist y rate limiting.
   - Verificación centralizada de atleta con caché efímera de identidad; límites por ruta/IP y timeout de upstream.
