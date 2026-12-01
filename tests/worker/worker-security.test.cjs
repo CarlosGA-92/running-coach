@@ -73,8 +73,8 @@ test('OAuth firma state, limita return al origen de la app y rechaza state manip
     assert.equal(authorize.origin, 'https://www.strava.com');
     const state = authorize.searchParams.get('state');
     assert.ok(state && state.includes('.'));
-    const cookie = started.headers.get('Set-Cookie');
-    assert.match(cookie, /^__Host-rca_oauth=[A-Za-z0-9_-]+; Path=\/; Max-Age=900; HttpOnly; Secure; SameSite=Lax$/);
+    const setCookie = started.headers.get('Set-Cookie') || '';
+    assert.match(setCookie, /^__Host-rca_oauth=[A-Za-z0-9_-]+; Path=\/; Max-Age=900; HttpOnly; Secure; SameSite=Lax$/);
 
     const cookie = oauthCookie(started);
     const noCookie = await call('/callback?code=synthetic-code&state=' + encodeURIComponent(state));
