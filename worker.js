@@ -79,7 +79,7 @@ async function verifyOAuthState(env, state) {
     if (typeof payload.returnTo !== 'string' || payload.returnTo.length > 2048) return null;
     const target = new URL(payload.returnTo);
     const app = new URL(env.APP_ORIGIN);
-    if (target.origin !== app.origin || target.protocol !== app.protocol) return null;
+    if (target.origin !== app.origin || target.protocol !== app.protocol || target.username || target.password) return null;
     return { manual: false, returnTo: target.toString() };
   } catch (_) {
     return null;
@@ -235,7 +235,7 @@ const v4VerifiedAthlete=async (req,env) => {
 async function v4TokensFresh(env){
   const row=await env.DB.prepare('SELECT refresh_cipher FROM rc_v4_credentials WHERE athlete_id=?').bind(V4_ID(env)).first();
   if(!row) return null;
-  // Always refresh, so the latest rotated refresh token is persisted before fetching activities.
+  // Solo se renueva cuando el access token en memoria está cerca de caducar; la rotación se persiste con compare-and-swap.
   const refresh=await v4Dec(env,row.refresh_cipher);
   const r=await fetch('https://www.strava.com/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:env.STRAVA_CLIENT_ID,client_secret:env.STRAVA_CLIENT_SECRET,grant_type:'refresh_token',refresh_token:refresh}),signal:AbortSignal.timeout(15000)});
   if(!r.ok) throw Error('STRAVA_REFRESH_'+r.status);
@@ -356,7 +356,8 @@ async function v4EnsureSubscription(env,callback){
  const known=await v4Subscription(env);if(known)return known;
  const r=await fetch('https://www.strava.com/api/v3/push_subscriptions',{
   method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-  body:new URLSearchParams({client_id:String(env.STRAVA_CLIENT_ID),client_secret:env.STRAVA_CLIENT_SECRET,callback_url:callback,verify_token:env.STRAVA_WEBHOOK_VERIFY_TOKEN})
+  body:new URLSearchParams({client_id:String(env.STRAVA_CLIENT_ID),client_secret:env.STRAVA_CLIENT_SECRET,callback_url:callback,verify_token:env.STRAVA_WEBHOOK_VERIFY_TOKEN}),
+  signal:AbortSignal.timeout(15000)
  });
  if(!r.ok)throw Error('No se pudo registrar webhook Strava (HTTP '+r.status+'). Si ya existe una suscripcion en Strava, revisala antes de crear otra.');
  const sub=await r.json();if(!/^\d+$/.test(String(sub.id)))throw Error('Strava no devolvio ID de webhook');
@@ -371,7 +372,7 @@ async function v4ReceiveEvent(req,env,ctx){
  if(String(e.subscription_id)!==String(await v4Subscription(env))||String(e.owner_id)!==V4_ID(env))return V4_JSON({error:'No autorizado'},403);
  if(!await allowRate(env,'webhook:'+V4_ID(env),120,60000,1))
   return V4_JSON({error:'Demasiadas notificaciones'},429,{'Retry-After':'60'});
- if(e.object_type==='athlete'&&e.updates?.authorized==='false'){
+ if(e.object_type==='athlete'&&(e.updates?.authorized==='false'||e.updates?.authorized===false)){
   // Do not retain renewable credential after athlete revokes access.
   ctx.waitUntil(env.DB.batch([env.DB.prepare('DELETE FROM rc_v4_credentials WHERE athlete_id=?').bind(V4_ID(env)),env.DB.prepare('DELETE FROM rc_v4_devices WHERE athlete_id=?').bind(V4_ID(env))]));
   v4AccessCache.delete(V4_ID(env));
@@ -406,7 +407,9 @@ async function v4Handle(req,env,ctx,url,cors){
   if(req.headers.get('Origin')!==env.APP_ORIGIN)return V4_JSON({error:'Origen'},403,hdr);
   if(Number(req.headers.get('Content-Length')||0)>4096)return V4_JSON({error:'Grande'},413,hdr);
   if(!await allowRate(env,'v4-refresh:'+V4_ID(env),60,60000,3))return V4_JSON({error:'Demasiadas peticiones'},429,{...hdr,'Retry-After':'60'});
-  let body;try{body=await req.json()}catch(_){return V4_JSON({error:'JSON'},400,hdr)}
+  let raw;try{raw=await req.text()}catch(_){return V4_JSON({error:'JSON'},400,hdr)}
+  if(raw.length>4096)return V4_JSON({error:'Grande'},413,hdr);
+  let body;try{body=JSON.parse(raw)}catch(_){return V4_JSON({error:'JSON'},400,hdr)}
   if(typeof body?.device_key!=='string'||!/^[A-Za-z0-9_-]{40,80}$/.test(body.device_key))return V4_JSON({error:'Clave de dispositivo invalida'},401,hdr);
   const row=await env.DB.prepare('SELECT device_hash FROM rc_v4_devices WHERE device_hash=? AND athlete_id=?').bind(await v4Hash(body.device_key),V4_ID(env)).first();
   if(!row)return V4_JSON({error:'Dispositivo no autorizado para V4'},401,hdr);
@@ -432,7 +435,9 @@ async function v4Handle(req,env,ctx,url,cors){
   if(Number(req.headers.get('Content-Length')||0)>4096)return V4_JSON({error:'Grande'},413,hdr);
   if(!await allowRate(env,'v4-enable:'+V4_ID(env),30,60000,6))return V4_JSON({error:'Demasiadas peticiones'},429,{...hdr,'Retry-After':'60'});
   if(!env.STRAVA_TOKEN_ENCRYPTION_KEY || !env.STRAVA_WEBHOOK_VERIFY_TOKEN)return V4_JSON({error:'Configura antes los tres secretos de V4'},503,hdr);
-  let body;try{body=await req.json()}catch(_){return V4_JSON({error:'JSON'},400,hdr)}
+  let raw;try{raw=await req.text()}catch(_){return V4_JSON({error:'JSON'},400,hdr)}
+  if(raw.length>4096)return V4_JSON({error:'Grande'},413,hdr);
+  let body;try{body=JSON.parse(raw)}catch(_){return V4_JSON({error:'JSON'},400,hdr)}
   if(typeof body.device_key!=='string'||!/^[A-Za-z0-9_-]{40,80}$/.test(body.device_key))return V4_JSON({error:'Clave de dispositivo invalida'},400,hdr);
   if(typeof body.refresh_token!=='string'||body.refresh_token.length<10||body.refresh_token.length>512)return V4_JSON({error:'Token invalido'},400,hdr);
   // Confirm refresh token ownership server-side, rather than trusting arbitrary browser input.
@@ -545,7 +550,7 @@ export default {
           env.DB.prepare('INSERT INTO rc_route_links(athlete_id,strava_id,route_id,created_at) VALUES(?,?,?,?)').bind(athleteId,stravaId,routeId,createdAt)
         ]);
         return json({ok:true,routeId},201);
-      } catch(e) {console.warn('V10.2 routes',e?.message||e);return json({error:'No se pudo consultar o guardar Mis rutas. Revisa la migracion SQL V10.2.'},503);}
+      } catch(_) {console.warn('V10.2 routes operation failed');return json({error:'No se pudo consultar o guardar Mis rutas. Revisa la migracion SQL V10.2.'},503);}
     }
 
     // V8.1: Sync user data through Cloudflare D1, never tokens or secrets.
@@ -748,7 +753,7 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
       const state = await verifyOAuthState(env, url.searchParams.get('state') || '');
       if (!state) return json({ error: 'Estado OAuth inválido o caducado. Inicia de nuevo la autorización.' }, 400);
       const code = url.searchParams.get('code');
-      if (code && (code.length > 512 || !/^[A-Za-z0-9_-]+$/.test(code))) return json({ error: 'Código OAuth no válido.' }, 400);
+      if (code && (code.length > 512 || !/^[A-Za-z0-9._~-]+$/.test(code))) return json({ error: 'Código OAuth no válido.' }, 400);
       if (!code) {
         if (state.manual) {
           return new Response('Autorización cancelada. Puedes cerrar esta pestaña.', {
@@ -864,11 +869,13 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
         const names = (url.searchParams.get('keys') || '').split(',');
         if (names.length < 1 || names.length > allowed.size ||
             names.some(k => !allowed.has(k)) || new Set(names).size !== names.length ||
+            url.searchParams.getAll('keys').length !== 1 || url.searchParams.getAll('key_by_type').length > 1 ||
             [...url.searchParams.keys()].some(k => !['keys','key_by_type'].includes(k)) ||
             (url.searchParams.has('key_by_type') && url.searchParams.get('key_by_type') !== 'true'))
           return json({ error: 'Parametros de streams no permitidos.' }, 400);
       } else {
-        if ([...url.searchParams.keys()].some(k => !['page','per_page'].includes(k)))
+        if ([...url.searchParams.keys()].some(k => !['page','per_page'].includes(k)) ||
+            url.searchParams.getAll('page').length > 1 || url.searchParams.getAll('per_page').length > 1)
           return json({ error: 'Parametros de actividades no permitidos.' }, 400);
         const page = Number(url.searchParams.get('page') || 1);
         const perPage = Number(url.searchParams.get('per_page') || 30);
