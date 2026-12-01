@@ -53,6 +53,11 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def normalize_line_endings(data):
+    # Only normalize CRLF/CR to LF; do not strip whitespace or alter source text.
+    return data.replace(b"\\r\\n", b"\\n").replace(b"\\r", b"\\n")
+
+
 def git_file(revision, path):
     try:
         return subprocess.check_output(
@@ -82,15 +87,38 @@ def audit_worker(account_id, token, script_name, main_source, candidate_source):
     if status != 200 or not remote_source:
         raise AuditError(f"No se pudo descargar el contenido de {script_name}.")
 
+    # Cloudflare documents a second GET endpoint for the original, non-JSON-encoded
+    # script. Compare both representations without persisting or printing either body.
+    original_status, original_source = api_get(
+        account_id, token, f"scripts/{script_name}"
+    )
+    if original_status != 200 or not original_source:
+        raise AuditError(f"No se pudo descargar la representación original de {script_name}.")
+
     remote_hash = sha256(remote_source)
-    main_match = (
-        "sin contraparte local" if main_source is None
-        else "idéntico" if remote_source == main_source else "DIFERENTE"
-    )
-    candidate_match = (
-        "sin contraparte local" if candidate_source is None
-        else "idéntico" if remote_source == candidate_source else "DIFERENTE"
-    )
+    original_hash = sha256(original_source)
+    remote_normalized_hash = sha256(normalize_line_endings(remote_source))
+    original_normalized_hash = sha256(normalize_line_endings(original_source))
+
+    def compare(local_source):
+        if local_source is None:
+            return {
+                "resultado": "sin contraparte local",
+                "coincidencia_bytes_content_v2": None,
+                "coincidencia_bytes_original": None,
+                "coincidencia_normalizada_original": None,
+            }
+        return {
+            "resultado": "idéntico" if original_source == local_source else "DIFERENTE",
+            "coincidencia_bytes_content_v2": remote_source == local_source,
+            "coincidencia_bytes_original": original_source == local_source,
+            "coincidencia_normalizada_original": (
+                normalize_line_endings(original_source) == normalize_line_endings(local_source)
+            ),
+        }
+
+    main_match = compare(main_source)
+    candidate_match = compare(candidate_source)
 
     # Query only the two pre-approved script names. Never enumerate the account's Workers.
     settings = api_json(account_id, token, f"scripts/{script_name}/settings") or {}
@@ -124,7 +152,13 @@ def audit_worker(account_id, token, script_name, main_source, candidate_source):
 
     return {
         "worker": script_name,
-        "sha256_cloudflare": remote_hash,
+        "sha256_cloudflare_content_v2": remote_hash,
+        "sha256_cloudflare_original": original_hash,
+        "sha256_cloudflare_content_v2_normalized": remote_normalized_hash,
+        "sha256_cloudflare_original_normalized": original_normalized_hash,
+        "bytes_content_v2": len(remote_source),
+        "bytes_original": len(original_source),
+        "representaciones_cloudflare_identicas": remote_source == original_source,
         "comparacion_main_worker_js": main_match,
         "comparacion_pr4_worker_js": candidate_match,
         "deployment_activo": {
