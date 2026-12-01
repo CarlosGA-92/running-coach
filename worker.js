@@ -490,14 +490,13 @@ export default {
         return json({error:'Metodo no permitido'},405);
       if (req.headers.get('Origin') !== env.APP_ORIGIN) return json({error:'Origen no permitido'},403);
       if (!env.DB || !env.ALLOWED_STRAVA_ATHLETE_ID) return json({error:'Falta DB o atleta autorizado'},503);
+      const ip=req.headers.get('CF-Connecting-IP')||'routes-client';
+      if(!await rate('routes-ip:'+ip,120,1))return limited();
       const auth=req.headers.get('Authorization')||'';
       if(!/^Bearer [A-Za-z0-9_-]{10,}$/.test(auth))return json({error:'Autoriza Strava'},401);
-      const check=await fetch('https://www.strava.com/api/v3/athlete',{headers:{Authorization:auth},cf:{cacheTtl:0}}).catch(()=>null);
-      if(!check)return json({error:'Strava no responde'},502);
-      if(!check.ok)return json({error:'Token Strava caducado'},401);
-      const athlete=await check.json().catch(()=>null);
-      const athleteId=String(athlete?.id||'');
-      if(athleteId!==String(env.ALLOWED_STRAVA_ATHLETE_ID).trim())return json({error:'Cuenta no autorizada'},403);
+      const identity=await verifyAllowedAthlete(auth,env);
+      if(identity.status)return json({error:identity.error},identity.status);
+      const athleteId=identity.id;
       if (!await rate('routes:' + athleteId, 60, req.method === 'POST' ? 3 : 1)) return limited();
       try {
         if(req.method==='GET') {
@@ -511,7 +510,7 @@ export default {
         const stravaId=String(b?.stravaId||'');
         if(!/^[1-9]\d{0,19}$/.test(stravaId))return json({error:'ID de Strava incorrecto'},400);
         // Confirmar que esta actividad pertenece a este atleta antes de asociarla.
-        const activity=await fetch('https://www.strava.com/api/v3/activities/'+stravaId,{headers:{Authorization:auth}}).catch(()=>null);
+        const activity=await fetch('https://www.strava.com/api/v3/activities/'+stravaId,{headers:{Authorization:auth},signal:AbortSignal.timeout(15000)}).catch(()=>null);
         if(!activity)return json({error:'No se pudo consultar la actividad'},502);
         if(!activity.ok)return json({error:'Actividad no accesible en Strava'},activity.status===404?404:403);
         const detail=await activity.json().catch(()=>null);
@@ -555,17 +554,13 @@ export default {
         return json({error:'Origen no permitido.'},403);
       if (!env.DB) return json({error:'Falta binding D1 llamado DB.'},503);
       if (!env.ALLOWED_STRAVA_ATHLETE_ID) return json({error:'Falta ALLOWED_STRAVA_ATHLETE_ID.'},503);
+      const ip=req.headers.get('CF-Connecting-IP')||'state-client';
+      if(!await rate('state-ip:'+ip,120,1))return limited();
       const auth=req.headers.get('Authorization') || '';
       if (!/^Bearer [a-zA-Z0-9_-]{10,}$/.test(auth)) return json({error:'Conecta Strava antes de sincronizar.'},401);
-      const checked=await fetch('https://www.strava.com/api/v3/athlete',{
-        headers:{Authorization:auth},cf:{cacheTtl:0}
-      }).catch(()=>null);
-      if (!checked) return json({error:'No se pudo verificar la cuenta de Strava.'},502);
-      if (!checked.ok) return json({error:'Token Strava caducado: vuelve a autorizar.'},401);
-      const athlete=await checked.json().catch(()=>null);
-      const athleteId=String(athlete?.id||'');
-      if (!athleteId || athleteId !== String(env.ALLOWED_STRAVA_ATHLETE_ID).trim())
-        return json({error:'Cuenta Strava no autorizada.'},403);
+      const identity=await verifyAllowedAthlete(auth,env);
+      if(identity.status)return json({error:identity.error},identity.status);
+      const athleteId=identity.id;
       if (!await rate('state:' + athleteId, 60, req.method === 'POST' ? 3 : 1)) return limited();
       try {
         if (req.method==='GET') {
@@ -617,16 +612,14 @@ export default {
       if (req.headers.get('Origin') !== env.APP_ORIGIN) return json({error: 'Origen no permitido.'}, 403);
       if (!env.AI) return json({error:'Falta añadir el binding Workers AI con nombre AI en Cloudflare.'}, 503);
       if (!env.ALLOWED_STRAVA_ATHLETE_ID) return json({error:'Configura ALLOWED_STRAVA_ATHLETE_ID en Variables and Secrets del Worker.'}, 503);
-      const ip = req.headers.get('CF-Connecting-IP') || 'strava-client';
-      if (!await rate('strava-api-ip:' + ip, 120, 1)) return limited();
+      const ip = req.headers.get('CF-Connecting-IP') || 'coach-client';
+      if (!await rate('coach-ip:' + ip, 120, 1)) return limited();
       const auth = req.headers.get('Authorization') || '';
       if (!/^Bearer [a-zA-Z0-9_-]{10,}$/.test(auth)) return json({error:'Autoriza Strava antes de usar IA.'}, 401);
-      const check = await fetch('https://www.strava.com/api/v3/athlete', {headers:{Authorization:auth}});
-      if (!check.ok) return json({error:'No se pudo verificar tu sesión de Strava. Reautoriza si ha caducado.'}, 401);
-      let athlete;
-      try { athlete = await check.json(); } catch (_) {return json({error:'No se pudo comprobar la identidad.'},502);}
-      if (String(athlete.id) !== String(env.ALLOWED_STRAVA_ATHLETE_ID).trim()) return json({error:'Esta cuenta de Strava no está autorizada para usar el coach.'}, 403);
-      if (!await rate('coach:' + String(athlete.id), 60, 10)) return limited();
+      const identity=await verifyAllowedAthlete(auth,env);
+      if(identity.status)return json({error:identity.error},identity.status);
+      const athleteId=identity.id;
+      if (!await rate('coach:' + athleteId, 60, 10)) return limited();
       const declaredLength = Number(req.headers.get('Content-Length') || 0);
       if (declaredLength > 12000) return json({error:'El contexto es demasiado grande.'},413);
       let raw;
@@ -671,15 +664,14 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
         return json({error:'Origen no permitido.'},403);
       if (!env.INTERVALS_API_KEY || !env.ALLOWED_STRAVA_ATHLETE_ID)
         return json({error:'Falta INTERVALS_API_KEY o ALLOWED_STRAVA_ATHLETE_ID en Cloudflare.'},503);
+      const ip=req.headers.get('CF-Connecting-IP')||'intervals-client';
+      if(!await rate('intervals-ip:'+ip,120,1))return limited();
       const auth=req.headers.get('Authorization') || '';
       if (!/^Bearer [a-zA-Z0-9_-]{10,}$/.test(auth)) return json({error:'Conecta Strava antes de enviar sesiones.'},401);
-      const checked=await fetch('https://www.strava.com/api/v3/athlete',{headers:{Authorization:auth}}).catch(()=>null);
-      if (!checked) return json({error:'No se pudo verificar tu cuenta de Strava.'},502);
-      if (!checked.ok) return json({error:'Sesión de Strava caducada; vuelve a autorizar.'},401);
-      const athlete=await checked.json().catch(()=>null);
-      if (!athlete || String(athlete.id)!==String(env.ALLOWED_STRAVA_ATHLETE_ID).trim())
-        return json({error:'Cuenta Strava no autorizada.'},403);
-      if (!await rate('intervals:' + String(athlete.id), 60, 3)) return limited();
+      const identity=await verifyAllowedAthlete(auth,env);
+      if(identity.status)return json({error:identity.error},identity.status);
+      const athleteId=identity.id;
+      if (!await rate('intervals:' + athleteId, 60, 3)) return limited();
       const declaredLength = Number(req.headers.get('Content-Length') || 0);
       if (declaredLength > 15000) return json({error:'Sesión demasiado grande.'},413);
       const raw=await req.text();
