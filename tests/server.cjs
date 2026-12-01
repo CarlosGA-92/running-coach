@@ -39,10 +39,10 @@ http.createServer((req, res) => {
   fs.readFile(target, (error, file) => {
     if (error) { res.writeHead(404).end('Not found'); return; }
     let data = file;
-    if (pathname === '/sw.js') {
+    if (pathname === '/sw.js' || pathname === '/index.html') {
       data = Buffer.from(file.toString('utf8')
         .replace(/^---\s*\n---\s*\n/, '')
-        .replace(/const CACHE_VERSION = ['"]\{\{\s*site\.github\.build_revision\s*\}\}['"]/, "const CACHE_VERSION = '" + buildRevision + "'"));
+        .replace(/\{\{\s*site\.github\.build_revision\s*\}\}/g, buildRevision));
     }
     res.writeHead(200, {
       'Content-Type': mime[path.extname(target)] || 'application/octet-stream',
