@@ -1,5 +1,8 @@
+---
+---
 /* Running Coach PWA: los datos del usuario viven en localStorage, nunca en Cache Storage. */
-const CACHE_VERSION = 'v92';
+// Jekyll sustituye esta referencia por el SHA del commit en cada publicación.
+const CACHE_VERSION = '{{ site.github.build_revision }}';
 const CACHE_PREFIX = 'rca-static-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
 const LEGACY_CACHE_NAMES = new Set(['rca-v90']);
