@@ -66,13 +66,27 @@ test('OAuth firma state, limita return al origen de la app y rechaza state manip
     assert.equal(authorize.origin, 'https://www.strava.com');
     const state = authorize.searchParams.get('state');
     assert.ok(state && state.includes('.'));
+    const cookie = started.headers.get('Set-Cookie');
+    assert.match(cookie, /^__Host-rca_oauth=[A-Za-z0-9_-]+; Path=\/; Max-Age=900; HttpOnly; Secure; SameSite=Lax$/);
 
     const parts = state.split('.');
     const signature = (parts[1][0] === 'A' ? 'B' : 'A') + parts[1].slice(1);
     const tampered = parts[0] + '.' + signature;
-    const rejected = await call('/callback?code=synthetic-code&state=' + encodeURIComponent(tampered));
+    const rejected = await call('/callback?code=synthetic-code&state=' + encodeURIComponent(tampered), {
+      headers: { Cookie: cookie.split(';')[0] }
+    });
     assert.equal(rejected.status, 400);
   });
+});
+
+test('callback OAuth rechaza state firmado si falta la cookie del navegador', async () => {
+  const started = await call('/auth?return=' + encodeURIComponent(APP_ORIGIN + '/settings'), {
+    headers: { 'CF-Connecting-IP': 'oauth-test-cookie-binding' }
+  });
+  const state = new URL(started.headers.get('Location')).searchParams.get('state');
+  const response = await call('/callback?code=synthetic-code&state=' + encodeURIComponent(state));
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /no vinculado a este navegador/);
 });
 
 test('callback OAuth normal vuelve al mismo origen y entrega el paquete en el fragmento', async () => {
@@ -89,8 +103,12 @@ test('callback OAuth normal vuelve al mismo origen y entrega el paquete en el fr
       headers: { 'CF-Connecting-IP': 'oauth-test-normal' }
     });
     const state = new URL(started.headers.get('Location')).searchParams.get('state');
-    const response = await call('/callback?code=synthetic-code&state=' + encodeURIComponent(state));
+    const cookie = started.headers.get('Set-Cookie').split(';')[0];
+    const response = await call('/callback?code=synthetic-code&state=' + encodeURIComponent(state), {
+      headers: { Cookie: cookie }
+    });
     assert.equal(response.status, 302);
+    assert.match(response.headers.get('Set-Cookie'), /Max-Age=0/);
     const target = new URL(response.headers.get('Location'));
     assert.equal(target.origin, APP_ORIGIN);
     assert.equal(target.pathname, '/settings');
@@ -113,8 +131,12 @@ test('callback OAuth manual devuelve CSP nonce y no usa handlers inline', async 
       headers: { 'CF-Connecting-IP': 'oauth-test-manual' }
     });
     const state = new URL(started.headers.get('Location')).searchParams.get('state');
-    const response = await call('/callback?code=synthetic-code&state=' + encodeURIComponent(state));
+    const cookie = started.headers.get('Set-Cookie').split(';')[0];
+    const response = await call('/callback?code=synthetic-code&state=' + encodeURIComponent(state), {
+      headers: { Cookie: cookie }
+    });
     assert.equal(response.status, 200);
+    assert.match(response.headers.get('Set-Cookie'), /Max-Age=0/);
     const policy = response.headers.get('Content-Security-Policy') || '';
     assert.match(policy, /script-src 'nonce-[A-Za-z0-9_-]+'/);
     assert.equal(response.headers.get('Cache-Control'), 'no-store');
