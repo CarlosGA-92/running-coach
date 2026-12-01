@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { Request, Response, Headers } = globalThis;
+const { Request, Response, Headers, URLSearchParams, TextEncoder, TextDecoder, btoa, atob } = globalThis;
 
 // Carga el Worker en un contexto Node aislado. Solo el fetch simulado se inyecta;
 // ningún test tiene salida de red ni bindings reales de Cloudflare.
