@@ -25,9 +25,9 @@ Esta auditoría parte del `worker.js` de GitHub. No se ha podido comprobar si co
 ## Revisión de XSS
 
 - `app.js` usa `esc()` para títulos, notas, nombres de rutas y mensajes principales. `sync.js` también escapa el contenido dinámico en sus `innerHTML`/`insertAdjacentHTML`.
-- Los sinks HTML son deliberados; el riesgo residual se concentra en atributos con datos de estado no escapados y en mantener handlers inline.
+- Se corrigieron los atributos con datos de estado no escapados y se retiró el handler inline de RPE. Los sinks HTML restantes usan escapado antes de interpolar contenido no confiable.
 - El paquete OAuth manual se codifica con base64url antes de insertarse en un `textarea`; no se observó interpolación HTML directa de tokens.
-- La fase 4 añade pruebas con cadenas como `"><img src=x onerror=...>` en datos sintéticos y comprueba que no se crea ningún elemento ejecutable.
+- Las pruebas de fase 4 usan cadenas como `"><img src=x onerror=...>` en datos sintéticos y comprueba que no se crea ningún elemento ejecutable.
 
 ## Compatibilidad que no se debe romper
 
@@ -44,9 +44,21 @@ El mapa local por isolate solo frena ráfagas dentro de esa instancia. Para una 
 ## Estado
 
 - [x] Revisión estática inicial de Worker, OAuth, endpoints, logs y sinks HTML.
-- [ ] Implementar correcciones en la rama independiente.
-- [ ] Ejecutar pruebas de Worker con fetch/DB/AI simulados.
-- [ ] Revisar compatibilidad de CSP y flujos existentes.
+- [x] Implementar correcciones en la rama independiente.
+- [x] Añadir pruebas de Worker con fetch/DB/AI simulados (pendiente resultado de CI).
+- [x] Añadir CSP propuesta a index.html en la rama y prueba Playwright de compatibilidad (pendiente resultado de CI).
 - [ ] Antes de cualquier despliegue: verificar paridad con el Worker desplegado y ejecutar el procedimiento de recuperación.
 
 Fuentes de diseño: [Cloudflare Workers Rate Limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) y [Workers Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/).
+
+## Cambios implementados en security/phase-4-worker-hardening
+- OAuth: state HMAC con nonce y caducidad; retorno same-origin; callback valida state y acota código; página manual con CSP nonce.
+- Refresh: solo POST desde APP_ORIGIN, body acotado y validado, rate limit y respuestas no-store.
+- Proxy Strava: solo los dos recursos que consume actualmente la app (lista de actividades y streams), origen, bearer, atleta permitido, query allowlist, timeouts y límites de frecuencia.
+- Verificación de identidad reutilizable con caché efímera por hash del token; reduce llamadas repetidas a /athlete sin persistir tokens.
+- Rate limiting local por IP/atleta/ruta y soporte opcional de RATE_LIMITER. No se ha configurado binding en Cloudflare; el fallback local no es global.
+- Webhook V4: validación de owner/object/event, create verifica atleta; delete solo elimina si Strava confirma 404. Refresh token V4 con caché efímera por isolate, deduplicación y un reintento tras rotación concurrente.
+- Cabeceras no-store, nosniff, Referrer-Policy, X-Frame-Options y CSP por defecto restrictiva en respuestas del Worker.
+- app.js escapa atributos y texto de estado, elimina handler inline; index.html lleva CSP meta en esta rama.
+- Sin cambios de esquema D1, secretos, bindings, rutas, permisos ni despliegue.
+
