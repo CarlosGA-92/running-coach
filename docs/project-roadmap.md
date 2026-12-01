@@ -38,7 +38,7 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 
 ## Hallazgos técnicos conocidos
 - El HTML carga `core.js`, `app.js` y `sync.js` con `v=91`; el Service Worker precarga `v=90`. El script de comprobación debe detectarlo.
-- El service worker usa estrategia network-first y limpia caches anteriores al activar. No se corrige en Fase 2.
+- El service worker anterior usaba network-first genérico y borraba todas las caches del origen; sustituido en Fase 3 por precache versionado, fallback offline y limpieza acotada.
 - El esquema D1 documentado sigue siendo inferido del SQL del Worker, no un esquema verificado.
 - No se pudo comparar el Worker de producción con el código del repositorio.
 - Riesgos pendientes de seguridad: refresh endpoint, XSS/interpolaciones, CSP/headers, rate limiting y nonce OAuth.
@@ -67,7 +67,7 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - Se añadieron tests unitarios, fixture sintético, servidor local de pruebas, Playwright, scripts de sintaxis/PWA/secretos y workflow `quality.yml`.
 - Ningún archivo de lógica funcional, estilos, HTML ni Worker ha sido modificado.
 - Workflow #46638334783 (commit `99a93052841d11a29d337e4476939d4a81c07e46`) completado con éxito. Sintaxis: 5/5 archivos JS correctos; ESLint: correcto; unit tests: 10/10; Playwright Chromium: 3/3; escaneo heurístico: sin coincidencias.
-- El checker PWA informa tres desajustes: `core.js`, `app.js` y `sync.js` están en v91 en HTML y v90 en precache. El control es informativo y CI sigue verde; no se corrige por restricción expresa.
+- Desajuste histórico `v91`/`v90` de `core.js`, `app.js` y `sync.js`: resuelto en Fase 3. La versión común actual es `v92` y el checker PWA ahora bloquea CI ante inconsistencias.
 
 ## Cómo continuar en otra conversación
 1. Lee `AGENTS.md`.
@@ -91,7 +91,7 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - PR #2 integrado mediante squash: commit `07aa9d89ba58c71dc45374367a65c7c24afba025`.
 - Workflow final #46640903526: `npm ci` correcto; sintaxis 5/5, ESLint correcto, unitarias 10/10, comprobación PWA de Fase 2 y escaneo heurístico correctos, Playwright Chromium 3/3. El checker PWA anterior era informativo; la Fase 3 lo convierte en bloqueante.
 - Jekyll/allowlist run #46640667075 correcto; Pages deployment #46641164881 completado con éxito.
-- Fase 3 en rama `pwa/phase-3-offline-resilience`, basada en el merge de Fase 2. Primeros cambios: retirar query strings duplicadas de `index.html`, `CACHE_VERSION` único `v92`, Service Worker que elimina solo caches `rca-static-*` anteriores y no toca localStorage/IndexedDB, registro `updateViaCache: none`, checker PWA bloqueante y servidor de tests con simulación local de actualización.
+- Fase 3 en rama `pwa/phase-3-offline-resilience`, basada en el merge de Fase 2. Primeros cambios: retirar query strings duplicadas de `index.html`, `CACHE_VERSION` único `v92`, Service Worker que elimina solo caches `rca-static-*` anteriores y el legado conocido `rca-v90`, conserva caches ajenos y no toca localStorage/IndexedDB, registro `updateViaCache: none`, checker PWA bloqueante y servidor de tests con simulación local de actualización.
 - Tests añadidos: registro de peso, carrera manual y sensaciones, instalación/prerrequisitos PWA, offline/recuperación, actualización con conservación del estado local y dos regresiones visuales de navegación.
 - No se conectan servicios reales ni se toca Cloudflare/D1. Falta validar el comportamiento real en iPhone.
 
@@ -112,3 +112,5 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - Pendiente exclusivamente la validación física en iPhone/Safari tras una futura publicación: instalación Añadir a pantalla de inicio, apertura standalone, offline/reconexión y conservación de estado al actualizar. Antes de probar actualización en el dispositivo real, exportar una copia de seguridad local.
 - La propuesta de protección de `main` está documentada, pero no se ha aplicado ninguna regla ni cambio de permisos.
 - No se ha modificado Cloudflare, D1, secretos ni conexiones reales de Strava/Intervals. El PR #3 no se ha integrado.
+
+- Última ejecución tras los cambios del Service Worker: #46642789440, éxito. Resultado: 10/10 unitarias y 9/9 E2E; comprobador PWA, ESLint, sintaxis y escaneo heurístico correctos.
