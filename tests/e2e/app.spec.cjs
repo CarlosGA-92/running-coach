@@ -50,7 +50,7 @@ test('payload HTML sintético en el estado no crea elementos ejecutables', async
   await page.evaluate(value => {
     const state = JSON.parse(localStorage.getItem('rca_state_v1'));
     state.goal.title = value;
-    state.goals[0].title = value;
+    if (Array.isArray(state.goals) && state.goals[0]) state.goals[0].title = value;
     state.notes = [value];
     if (state.workouts[0]) state.workouts[0].id = value;
     localStorage.setItem('rca_state_v1', JSON.stringify(state));
