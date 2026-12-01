@@ -75,6 +75,31 @@ test('OAuth firma state, limita return al origen de la app y rechaza state manip
   });
 });
 
+test('callback OAuth normal vuelve al mismo origen y entrega el paquete en el fragmento', async () => {
+  await withFetch(async url => {
+    assert.equal(String(url), 'https://www.strava.com/oauth/token');
+    return jsonResponse({
+      access_token: 'synthetic-access-token',
+      refresh_token: 'synthetic-refresh-token',
+      expires_at: 1999999999
+    });
+  }, async () => {
+    const returnTo = APP_ORIGIN + '/settings?from=oauth#old';
+    const started = await call('/auth?return=' + encodeURIComponent(returnTo), {
+      headers: { 'CF-Connecting-IP': 'oauth-test-normal' }
+    });
+    const state = new URL(started.headers.get('Location')).searchParams.get('state');
+    const response = await call('/callback?code=synthetic-code&state=' + encodeURIComponent(state));
+    assert.equal(response.status, 302);
+    const target = new URL(response.headers.get('Location'));
+    assert.equal(target.origin, APP_ORIGIN);
+    assert.equal(target.pathname, '/settings');
+    assert.equal(target.searchParams.get('from'), 'oauth');
+    assert.match(target.hash, /^#strava=/);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  });
+});
+
 test('callback OAuth manual devuelve CSP nonce y no usa handlers inline', async () => {
   await withFetch(async url => {
     assert.equal(String(url), 'https://www.strava.com/oauth/token');
@@ -116,6 +141,30 @@ test('refresh rechaza origen cruzado y token malformado antes de contactar con S
       body: JSON.stringify({ refresh_token: 'short' })
     });
     assert.equal(badToken.status, 400);
+  });
+});
+
+test('refresh válido conserva el contrato de tokens y devuelve no-store', async () => {
+  await withFetch(async url => {
+    assert.equal(String(url), 'https://www.strava.com/oauth/token');
+    return jsonResponse({
+      access_token: 'synthetic-new-access-token',
+      refresh_token: 'synthetic-new-refresh-token',
+      expires_at: 1999999999
+    });
+  }, async () => {
+    const response = await call('/refresh', {
+      method: 'POST',
+      headers: { Origin: APP_ORIGIN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: 'synthetic-old-refresh-token' })
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    assert.deepEqual(await response.json(), {
+      access_token: 'synthetic-new-access-token',
+      refresh_token: 'synthetic-new-refresh-token',
+      expires_at: 1999999999
+    });
   });
 });
 
