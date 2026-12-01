@@ -1,0 +1,205 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { webcrypto } = require('node:crypto');
+
+if (!globalThis.crypto) globalThis.crypto = webcrypto;
+
+const APP_ORIGIN = 'https://app.example';
+let workerPromise;
+
+async function getWorker() {
+  if (!workerPromise) {
+    const source = await fs.readFile(path.join(__dirname, '../../worker.js'), 'utf8');
+    const dataUrl = 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
+    workerPromise = import(dataUrl).then(module => module.default);
+  }
+  return workerPromise;
+}
+
+function makeEnv(extra = {}) {
+  return {
+    APP_ORIGIN,
+    STRAVA_CLIENT_ID: 'synthetic-client-id',
+    STRAVA_CLIENT_SECRET: 'synthetic-client-secret',
+    ALLOWED_STRAVA_ATHLETE_ID: '12345',
+    ...extra
+  };
+}
+
+async function call(pathname, init = {}, extraEnv = {}) {
+  const worker = await getWorker();
+  const request = new globalThis.Request('https://worker.example' + pathname, init);
+  return worker.fetch(request, makeEnv(extraEnv), { waitUntil: () => {} });
+}
+
+async function withFetch(mock, action) {
+  const original = globalThis.fetch;
+  globalThis.fetch = mock;
+  try {
+    return await action();
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+
+function jsonResponse(value, status = 200) {
+  return new globalThis.Response(JSON.stringify(value), {
+    status,
+    headers: { 'Content-Type': 'application/json' }
+  });
+}
+
+test('OAuth firma state, limita return al origen de la app y rechaza state manipulado', async () => {
+  await withFetch(async () => { throw new Error('No debe llamar a servicios externos'); }, async () => {
+    const external = await call('/auth?return=' + encodeURIComponent('https://evil.example/'), {
+      headers: { 'CF-Connecting-IP': 'oauth-test-external' }
+    });
+    assert.equal(external.status, 403);
+
+    const started = await call('/auth?return=' + encodeURIComponent(APP_ORIGIN + '/settings'), {
+      headers: { 'CF-Connecting-IP': 'oauth-test-state' }
+    });
+    assert.equal(started.status, 302);
+    const authorize = new URL(started.headers.get('Location'));
+    assert.equal(authorize.origin, 'https://www.strava.com');
+    const state = authorize.searchParams.get('state');
+    assert.ok(state && state.includes('.'));
+
+    const parts = state.split('.');
+    const signature = (parts[1][0] === 'A' ? 'B' : 'A') + parts[1].slice(1);
+    const tampered = parts[0] + '.' + signature;
+    const rejected = await call('/callback?code=synthetic-code&state=' + encodeURIComponent(tampered));
+    assert.equal(rejected.status, 400);
+  });
+});
+
+test('callback OAuth manual devuelve CSP nonce y no usa handlers inline', async () => {
+  await withFetch(async url => {
+    assert.equal(String(url), 'https://www.strava.com/oauth/token');
+    return jsonResponse({
+      access_token: 'synthetic-access-token',
+      refresh_token: 'synthetic-refresh-token',
+      expires_at: 1999999999
+    });
+  }, async () => {
+    const started = await call('/auth?return=manual', {
+      headers: { 'CF-Connecting-IP': 'oauth-test-manual' }
+    });
+    const state = new URL(started.headers.get('Location')).searchParams.get('state');
+    const response = await call('/callback?code=synthetic-code&state=' + encodeURIComponent(state));
+    assert.equal(response.status, 200);
+    const policy = response.headers.get('Content-Security-Policy') || '';
+    assert.match(policy, /script-src 'nonce-[A-Za-z0-9_-]+'/);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    const html = await response.text();
+    assert.match(html, /<script nonce=/);
+    assert.doesNotMatch(html, /\sonclick\s*=/i);
+    assert.match(html, /synthetic-access-token/ === false ? /textarea/ : /textarea/);
+  });
+});
+
+test('refresh rechaza origen cruzado y token malformado antes de contactar con Strava', async () => {
+  await withFetch(async () => { throw new Error('No debe llamar a Strava'); }, async () => {
+    const wrongOrigin = await call('/refresh', {
+      method: 'POST',
+      headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: 'synthetic-refresh-token' })
+    });
+    assert.equal(wrongOrigin.status, 403);
+
+    const badToken = await call('/refresh', {
+      method: 'POST',
+      headers: { Origin: APP_ORIGIN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: 'short' })
+    });
+    assert.equal(badToken.status, 400);
+  });
+});
+
+test('proxy Strava rechaza origen no permitido sin consultar upstream', async () => {
+  await withFetch(async () => { throw new Error('No debe consultar Strava'); }, async () => {
+    const response = await call('/api/athlete/activities?page=1&per_page=100', {
+      headers: {
+        Origin: 'https://evil.example',
+        Authorization: 'Bearer synthetic-token-123456'
+      }
+    });
+    assert.equal(response.status, 403);
+  });
+});
+
+test('proxy Strava verifica atleta, allowlist de paths y parámetros y responde no-store', async () => {
+  let activityRequests = 0;
+  await withFetch(async url => {
+    const target = String(url);
+    if (target === 'https://www.strava.com/api/v3/athlete') return jsonResponse({ id: 12345 });
+    if (target.startsWith('https://www.strava.com/api/v3/athlete/activities?')) {
+      activityRequests++;
+      return jsonResponse([{ id: 987654, sport_type: 'Run' }]);
+    }
+    throw new Error('Upstream inesperado: ' + target);
+  }, async () => {
+    const headers = {
+      Origin: APP_ORIGIN,
+      Authorization: 'Bearer synthetic-token-valid-123456'
+    };
+    const response = await call('/api/athlete/activities?page=1&per_page=100', { headers });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
+    assert.deepEqual(await response.json(), [{ id: 987654, sport_type: 'Run' }]);
+    assert.equal(activityRequests, 1);
+
+    const badQuery = await call('/api/athlete/activities?page=1&per_page=100&all=true', { headers });
+    assert.equal(badQuery.status, 400);
+    const badPath = await call('/api/athlete', { headers });
+    assert.equal(badPath.status, 403);
+    assert.equal(activityRequests, 1);
+  });
+});
+
+test('proxy Strava no permite una cuenta distinta a la autorizada', async () => {
+  await withFetch(async () => jsonResponse({ id: 99999 }), async () => {
+    const response = await call('/api/athlete/activities?page=1&per_page=100', {
+      headers: {
+        Origin: APP_ORIGIN,
+        Authorization: 'Bearer synthetic-token-other-account'
+      }
+    });
+    assert.equal(response.status, 403);
+  });
+});
+
+test('rate limiter detiene Coach IA antes de ejecutar el servicio', async () => {
+  let aiCalls = 0;
+  await withFetch(async () => jsonResponse({ id: 12345 }), async () => {
+    const response = await call('/coach', {
+      method: 'POST',
+      headers: {
+        Origin: APP_ORIGIN,
+        Authorization: 'Bearer synthetic-coach-token-123456',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ message: 'synthetic request' })
+    }, {
+      RATE_LIMITER: { limit: async () => ({ success: false }) },
+      AI: { run: async () => { aiCalls++; return { response: 'no' }; } }
+    });
+    assert.equal(response.status, 429);
+    assert.equal(response.headers.get('Retry-After'), '60');
+    assert.equal(aiCalls, 0);
+  });
+});
+
+test('preflight conserva CORS y cabeceras de seguridad', async () => {
+  const response = await call('/api/athlete/activities', {
+    method: 'OPTIONS',
+    headers: { Origin: APP_ORIGIN, 'Access-Control-Request-Method': 'GET' }
+  });
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), APP_ORIGIN);
+  assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+});
