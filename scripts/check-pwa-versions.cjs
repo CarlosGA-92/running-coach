@@ -14,7 +14,10 @@ const filesBlock = sw.match(/const FILES = \[([\s\S]*?)\];/);
 const cacheVersion = sw.match(/const CACHE_VERSION = ['"]([^'"]+)['"]/);
 const cachePrefix = sw.match(/const CACHE_PREFIX = ['"]([^'"]+)['"]/);
 
-if (!cacheVersion) errors.push('Falta una única versión CACHE_VERSION en sw.js');
+if (!cacheVersion) errors.push('Falta CACHE_VERSION en sw.js');
+if (!/^---\\s*\\n---\\s*\\n/.test(sw)) errors.push('sw.js debe tener front matter para que Jekyll procese el SHA de publicación');
+if (!sw.includes("'{{ site.github.build_revision }}'")) errors.push('CACHE_VERSION debe derivarse automáticamente de site.github.build_revision');
+if (cacheVersion && cacheVersion[1] !== '{{ site.github.build_revision }}') errors.push('No se permite una versión manual fija: usar site.github.build_revision');
 if (!cachePrefix) errors.push('Falta CACHE_PREFIX en sw.js');
 if (!filesBlock) errors.push('No se encuentra el precache FILES en sw.js');
 
