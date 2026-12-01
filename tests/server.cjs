@@ -39,7 +39,7 @@ http.createServer((req, res) => {
   fs.readFile(target, (error, file) => {
     if (error) { res.writeHead(404).end('Not found'); return; }
     let data = file;
-    if (pathname === '/sw.js' || pathname === '/index.html') {
+    if (pathname === '/sw.js' || relative === 'index.html') {
       data = Buffer.from(file.toString('utf8')
         .replace(/^---\s*\n---\s*\n/, '')
         .replace(/\{\{\s*site\.github\.build_revision\s*\}\}/g, buildRevision));
