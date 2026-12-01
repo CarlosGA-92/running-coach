@@ -81,3 +81,17 @@ Un rollback del Worker no revierte D1 ni KV. Cualquier backup/restauración de D
 4. Crear un workflow independiente de despliegue, manual-only, main-only, con environment protegido y aprobación por ejecución; usar Wrangler fijado y un token de escritura distinto del token read-only.
 5. Validar primero en staging/preview aislado. No desplegar producción hasta que haya PR revisado, backup y rollback verificables, pruebas aprobadas y autorización explícita.
 6. No incluir migraciones ni escrituras D1/KV en el pipeline de Worker. Esas operaciones requieren una fase y autorización separadas.
+
+
+## Metadatos de despliegue recibidos del informe privado
+- `cool-base-171a`: versión 18 al 100%, deployment creado 2026-11-30 por `quick_editor`; compatibility date `2026-11-16`, sin flags. Version 17 es la anterior inmediata. La versión 18 es candidata de rollback; no se ha ejecutado rollback ni se ha probado restauración.
+- Bindings del Worker principal (solo nombres/tipos): `AI: ai`, `DB: d1`, `APP_ORIGIN: plain_text`, `ALLOWED_STRAVA_ATHLETE_ID: plain_text`, `INTERVALS_ATHLETE_ID: plain_text`, `STRAVA_CLIENT_ID: plain_text`, `INTERVALS_API_KEY: secret_text`, `STRAVA_CLIENT_SECRET: secret_text`, `STRAVA_TOKEN_ENCRYPTION_KEY: secret_text`, `STRAVA_WEBHOOK_VERIFY_TOKEN: secret_text`. Ningún valor fue consultado.
+- `running-coach-mcp`: versión 6 al 100%, deployment creado 2026-11-25 por Wrangler; compatibility date `2026-10-27`, flag `global_fetch_strictly_public`.
+- Bindings MCP (solo nombres/tipos): `DB: d1`, `OAUTH_KV: kv_namespace`, `PRIVATE_KV: kv_namespace`, `ALLOWED_STRAVA_ATHLETE_ID: plain_text`, `MCP_BASE_URL: plain_text`, `MCP_OWNER_PASSWORD: secret_text`. Ningún valor fue consultado.
+- El informe privado contiene los identificadores exactos de las versiones y deployments. Se omiten aquí para no publicar más metadatos de producción de los necesarios.
+
+## Comparación de representaciones del script
+Cloudflare documenta:
+- `GET /accounts/{account_id}/workers/scripts/{script_name}/content/v2`: contenido del script.
+- `GET /accounts/{account_id}/workers/scripts/{script_name}`: descarga del script original, no JSON-encoded.
+El siguiente auditor read-only consultará ambas rutas, calculará hashes y tamaños en memoria y comparará bytes y finales de línea normalizados (CRLF/CR → LF) con `main` y PR #4. No guardará ni imprimirá el contenido. La normalización de finales de línea no basta para probar equivalencia semántica; cualquier otra diferencia requiere revisión privada.
