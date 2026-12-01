@@ -55,7 +55,7 @@ def sha256(data):
 
 def normalize_line_endings(data):
     # Only normalize CRLF/CR to LF; do not strip whitespace or alter source text.
-    return data.replace(b"\\r\\n", b"\\n").replace(b"\\r", b"\\n")
+    return data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
 
 
 def git_file(revision, path):
