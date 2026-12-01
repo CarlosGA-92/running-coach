@@ -18,7 +18,7 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 |---|---|---|
 | Auditoría inicial | Completada | Inspección estática de arquitectura, cliente, Worker, PWA, D1 inferida, GitHub y Pages. |
 | Fase 1 — documentación y gobierno | Integrada | PR #1 integrado mediante squash en `main` (commit `c3c6578`). Documentación y reglas de gobierno publicadas. |
-| Fase 2 — base de calidad | PR abierto | Rama `test/phase-2-quality-automation`, PR #2 abierto. CI parcial validado; Playwright pendiente de runner compatible. |
+| Fase 2 — base de calidad | PR abierto · CI verde | Rama `test/phase-2-quality-automation`, PR #2 abierto. Último workflow #46638334783 completado con éxito: sintaxis, ESLint, 10/10 unit tests, escaneo heurístico y 3/3 pruebas Playwright. |
 | Fase 3 — protección PWA y pruebas | Pendiente | Corregir desajuste de caché y añadir pruebas de instalación/actualización/offline, baselines visuales y más flujos E2E. No cambiar lógica deportiva. |
 | Fase 4 — seguridad del Worker | Pendiente | Revisar OAuth, refresh, rate limiting, XSS, CSP, webhooks y privacidad GPS; cambios incrementales y pruebas. |
 | Fase 5 — D1 y migraciones | Pendiente | Obtener esquema real en solo lectura, definir baseline y migraciones locales/staging; producción solo con aprobación explícita. |
@@ -44,7 +44,7 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - Riesgos pendientes de seguridad: refresh endpoint, XSS/interpolaciones, CSP/headers, rate limiting y nonce OAuth.
 
 ## Tareas futuras prioritarias
-- [ ] Obtener resultados de GitHub Actions del PR #2 y corregir solo problemas de tests/configuración dentro del alcance.
+- [x] Obtener resultados de GitHub Actions del PR #2: workflow verde, 10/10 unitarias y 3/3 Playwright.
 - [ ] Documentar errores funcionales existentes sin modificar lógica deportiva.
 - [ ] Generar y validar package-lock si el entorno CI permite hacerlo de forma reproducible.
 - [ ] Resolver en Fase 3 el versionado de recursos PWA, instalación/actualización/offline y snapshots visuales.
@@ -66,8 +66,8 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - Rama: `test/phase-2-quality-automation`, basada en `main` tras PR #1.
 - Se añadieron tests unitarios, fixture sintético, servidor local de pruebas, Playwright, scripts de sintaxis/PWA/secretos y workflow `quality.yml`.
 - Ningún archivo de lógica funcional, estilos, HTML ni Worker ha sido modificado.
-- CI inicial: sintaxis OK, ESLint OK, 10/10 unit tests OK, escaneo heurístico OK. Se corrigieron errores de test/configuración detectados en iteraciones iniciales. Playwright pendiente: primer intento bloqueado porque ubuntu-latest ya apunta a Ubuntu 26.04, no soportado por Playwright 1.56.1; workflow fijado a ubuntu-24.04. Nueva ejecución pendiente.
-- El checker PWA informa la desalineación v91/v90 entre HTML y precache; no se corrige por restricción expresa.
+- Workflow #46638334783 (commit `99a93052841d11a29d337e4476939d4a81c07e46`) completado con éxito. Sintaxis: 5/5 archivos JS correctos; ESLint: correcto; unit tests: 10/10; Playwright Chromium: 3/3; escaneo heurístico: sin coincidencias.
+- El checker PWA informa tres desajustes: `core.js`, `app.js` y `sync.js` están en v91 en HTML y v90 en precache. El control es informativo y CI sigue verde; no se corrige por restricción expresa.
 
 ## Cómo continuar en otra conversación
 1. Lee `AGENTS.md`.
