@@ -48,7 +48,7 @@ No se conectan integraciones externas ni se cargan datos personales. Los snapsho
 
 ## Comprobación PWA
 
-`sw.js` contiene front matter Jekyll y define `CACHE_VERSION` mediante `{{ site.github.build_revision }}`. GitHub Pages sustituye ese valor por el SHA del commit de publicación. La clave `rca-static-<SHA>` cambia automáticamente en cada commit; no hay que incrementar una versión manual. El registro usa `updateViaCache: 'none'` para evitar que la caché HTTP retrase la comprobación del script del Service Worker.
+`sw.js` contiene front matter Jekyll y define `CACHE_VERSION` mediante `{{ site.github.build_revision }}`. GitHub Pages sustituye ese valor por el SHA del commit de publicación. La clave `rca-static-<SHA>` y los parámetros `?v=<SHA>` de los recursos locales cambian automáticamente en cada commit; no hay que incrementar una versión manual. El registro usa `updateViaCache: 'none'` para evitar que la caché HTTP retrase la comprobación del script del Service Worker.
 
 El checker bloqueante verifica que:
 - El Service Worker usa la variable de build revision y no un literal manual.
@@ -95,7 +95,7 @@ La compilación de Jekyll se ha ejecutado en GitHub Actions y la allowlist compr
 
 ## Fase 3 — pruebas ampliadas de PWA y regresión
 - El checker PWA es bloqueante: `npm run check:pwa` falla si falta el SHA automático de Pages, si hay recursos HTML fuera del precache, si el registro no usa `updateViaCache: none` o si el Service Worker toca almacenamiento local o amplía la limpieza de caches.
-- `CACHE_VERSION` se sustituye en publicación por `site.github.build_revision`; no hay contador manual. El HTML no duplica versiones en query strings.
+- `CACHE_VERSION` se sustituye en publicación por `site.github.build_revision`; no hay contador manual. El HTML y el Service Worker comparten el mismo SHA automático; las query strings de recursos no contienen contadores manuales.
 - E2E usa solo `127.0.0.1` y endpoints `/__test__` del servidor local. Los tests bloquean peticiones HTTPS externas.
 - La suite cubre navegación, viewport móvil, registro de peso, registro manual de carrera, valoración de sensaciones, instalación/prerrequisitos de PWA, offline, reconexión, actualización de Service Worker y conservación del estado guardado.
 - Las pruebas visuales comparan la navegación de escritorio y móvil con PNG de referencia versionados en el repositorio. No actualizar snapshots automáticamente en CI.
