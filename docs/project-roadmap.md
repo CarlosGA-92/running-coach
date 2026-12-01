@@ -17,7 +17,7 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 | Fase | Estado | Alcance / resultado |
 |---|---|---|
 | Auditoría inicial | Completada | Inspección estática de arquitectura, cliente, Worker, PWA, D1 inferida, GitHub y despliegue Pages. Sin cambios productivos. |
-| Fase 1 — documentación y gobierno | En curso | Crear AGENTS.md, README, documentación técnica, actualizar GUIA y este seguimiento; rama y PR independientes. |
+| Fase 1 — documentación y gobierno | PR abierto | Documentación y reglas creadas en la rama `docs/phase-1-project-foundation`; PR #1 abierto para revisión. Pendiente de integración aprobada. |
 | Fase 2 — base de calidad | Pendiente | Añadir validación sintáctica, tests unitarios mínimos y CI de PR sin secretos. No tocar producción. |
 | Fase 3 — protección PWA y pruebas | Pendiente | Resolver desajuste de caché con pruebas offline/update; añadir E2E y visuales sintéticos. Evitar cambios de diseño. |
 | Fase 4 — seguridad del Worker | Pendiente | Revisar OAuth, refresh, rate limiting, XSS, CSP, webhooks y privacidad GPS; cambios incrementales y pruebas. |
@@ -63,7 +63,7 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - Alcance: documentación y gobierno únicamente.
 - Prohibido en esta fase: merge, Cloudflare, D1, despliegues y cambios de permisos.
 - Revisión histórica: se inspeccionaron 27 commits visibles y versiones de worker.js, app.js, sync.js, GUIA.md e INSTRUCCIONES.txt mediante patrones heurísticos; no se detectaron coincidencias. Alcance y limitaciones en `security.md`.
-- Resultado final y número de PR: completar al cerrar la fase.
+- PR creado: https://github.com/CarlosGA-92/running-coach/pull/1. La fase documental está presentada; la integración sigue pendiente de aprobación explícita.
 
 ## Cómo continuar en otra conversación
 1. Lee `AGENTS.md`.
