@@ -33,8 +33,10 @@ jobs:
           name: phase2-package-lock
           path: package-lock.json
           retention-days: 1
-      - name: Install Jekyll
-        run: gem install jekyll --no-document
+      - name: Install Jekyll without elevated permissions
+        run: |
+          gem install --user-install jekyll --no-document
+          echo "$(ruby -e 'puts Gem.user_dir')/bin" >> "$GITHUB_PATH"
       - name: Build Pages output with Jekyll
         run: jekyll build --destination _site
       - name: Verify published file allowlist and exclusions
