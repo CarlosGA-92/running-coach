@@ -135,6 +135,15 @@ test('actualizar Service Worker conserva datos de usuario y solo renueva sus cac
   expect(before).toContain('rca-static-' + 'a'.repeat(40));
   expect(before).toContain('rca-v90');
 
+  // Un asset viejo en caché no debe mezclarse con el HTML de un despliegue nuevo.
+  const servedAsset = await page.evaluate(async () => {
+    const cache = await caches.open('rca-static-' + 'a'.repeat(40));
+    await cache.put(new Request(new URL('./app.js', location.href)), new Response('stale-cache'));
+    return (await fetch('./app.js')).text();
+  });
+  expect(servedAsset).toContain('Running Coach AI');
+  expect(servedAsset).not.toContain('stale-cache');
+
   await page.evaluate(async () => {
     await fetch('/__test__/build-revision?sha=' + 'b'.repeat(40), { method: 'POST' });
     const registration = await navigator.serviceWorker.ready;
