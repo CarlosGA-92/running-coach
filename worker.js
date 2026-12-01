@@ -455,6 +455,7 @@ export default {
       const athlete=await check.json().catch(()=>null);
       const athleteId=String(athlete?.id||'');
       if(athleteId!==String(env.ALLOWED_STRAVA_ATHLETE_ID).trim())return json({error:'Cuenta no autorizada'},403);
+      if (!await rate('routes:' + athleteId, 60, req.method === 'POST' ? 3 : 1)) return limited();
       try {
         if(req.method==='GET') {
           const routes=await env.DB.prepare('SELECT route_id,name,kind,favorite,distance_m,ascent_m,geometry_json,created_at FROM rc_routes WHERE athlete_id=? ORDER BY created_at DESC LIMIT 100').bind(athleteId).all();
@@ -522,6 +523,7 @@ export default {
       const athleteId=String(athlete?.id||'');
       if (!athleteId || athleteId !== String(env.ALLOWED_STRAVA_ATHLETE_ID).trim())
         return json({error:'Cuenta Strava no autorizada.'},403);
+      if (!await rate('state:' + athleteId, 60, req.method === 'POST' ? 3 : 1)) return limited();
       try {
         if (req.method==='GET') {
           const row=await env.DB.prepare('SELECT revision, data_json, updated_at FROM running_coach_state WHERE athlete_id = ?')
@@ -579,6 +581,9 @@ export default {
       let athlete;
       try { athlete = await check.json(); } catch (_) {return json({error:'No se pudo comprobar la identidad.'},502);}
       if (String(athlete.id) !== String(env.ALLOWED_STRAVA_ATHLETE_ID).trim()) return json({error:'Esta cuenta de Strava no está autorizada para usar el coach.'}, 403);
+      if (!await rate('coach:' + String(athlete.id), 60, 10)) return limited();
+      const declaredLength = Number(req.headers.get('Content-Length') || 0);
+      if (declaredLength > 12000) return json({error:'El contexto es demasiado grande.'},413);
       let raw;
       try { raw = await req.text(); } catch (_) {return json({error:'No pude leer la pregunta.'},400);}
       if (raw.length > 12000) return json({error:'El contexto es demasiado grande.'},413);
@@ -629,6 +634,9 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
       const athlete=await checked.json().catch(()=>null);
       if (!athlete || String(athlete.id)!==String(env.ALLOWED_STRAVA_ATHLETE_ID).trim())
         return json({error:'Cuenta Strava no autorizada.'},403);
+      if (!await rate('intervals:' + String(athlete.id), 60, 3)) return limited();
+      const declaredLength = Number(req.headers.get('Content-Length') || 0);
+      if (declaredLength > 15000) return json({error:'Sesión demasiado grande.'},413);
       const raw=await req.text();
       if (raw.length>15000) return json({error:'Sesión demasiado grande.'},413);
       let body;
@@ -676,7 +684,7 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
       if (!env.STRAVA_CLIENT_ID || !env.STRAVA_CLIENT_SECRET || !env.APP_ORIGIN)
         return json({ error: 'Configuración OAuth incompleta.' }, 503);
       const ip = req.headers.get('CF-Connecting-IP') || 'oauth-client';
-      if (!await rate('oauth:' + ip, 10)) return limited();
+      if (!await rate('oauth:' + ip, 60, 6)) return limited();
       const ret = url.searchParams.get('return') || '';
       if (ret !== 'manual') {
         let target;
@@ -772,7 +780,7 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
       if (typeof refreshToken !== 'string' || refreshToken.length < 10 || refreshToken.length > 512 ||
           /[^\x21-\x7E]/.test(refreshToken))
         return json({ error: 'refresh_token no válido.' }, 400);
-      if (!await rate('refresh:' + String(env.ALLOWED_STRAVA_ATHLETE_ID || 'app'), 20)) return limited();
+      if (!await rate('refresh:' + String(env.ALLOWED_STRAVA_ATHLETE_ID || 'app'), 60, 3)) return limited();
       let response;
       try {
         response = await fetch('https://www.strava.com/oauth/token', {
@@ -810,7 +818,7 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
       if (!/^Bearer [A-Za-z0-9_-]{10,}$/.test(auth)) return json({ error: 'Autoriza Strava.' }, 401);
       const identity = await verifyAllowedAthlete(auth, env);
       if (identity.status) return json({ error: identity.error }, identity.status);
-      if (!await rate('strava-api:' + identity.id, 60)) return limited();
+      if (!await rate('strava-api:' + identity.id, 60, 1)) return limited();
 
       if (isActivityStream) {
         const allowed = new Set(['latlng','altitude','distance','time','grade_smooth']);
