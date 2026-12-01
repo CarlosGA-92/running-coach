@@ -40,12 +40,15 @@ const fromB64urlBytes = value => {
 };
 const fromB64urlText = value => new TextDecoder().decode(fromB64urlBytes(value));
 
+const OAUTH_COOKIE = '__Host-rca_oauth';
+
 async function makeOAuthState(env, returnTo) {
   if (!env.STRAVA_CLIENT_SECRET) throw new Error('Falta STRAVA_CLIENT_SECRET.');
+  const nonce = bytesToB64url(crypto.getRandomValues(new Uint8Array(16)));
   const payload = {
     v: 1,
     ts: Date.now(),
-    nonce: bytesToB64url(crypto.getRandomValues(new Uint8Array(16))),
+    nonce,
     manual: returnTo === 'manual',
     returnTo: returnTo === 'manual' ? null : returnTo
   };
@@ -55,11 +58,12 @@ async function makeOAuthState(env, returnTo) {
     { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
   );
   const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body)));
-  return body + '.' + bytesToB64url(signature);
+  return { value: body + '.' + bytesToB64url(signature), nonce };
 }
 
-async function verifyOAuthState(env, state) {
-  if (!env.STRAVA_CLIENT_SECRET || typeof state !== 'string' || state.length > 4096) return null;
+async function verifyOAuthState(env, state, cookieNonce) {
+  if (!env.STRAVA_CLIENT_SECRET || typeof state !== 'string' || state.length > 4096 ||
+      typeof cookieNonce !== 'string' || !cookieNonce) return null;
   const parts = state.split('.');
   if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
   try {
@@ -74,7 +78,8 @@ async function verifyOAuthState(env, state) {
     const payload = JSON.parse(fromB64urlText(parts[0]));
     const age = Date.now() - Number(payload.ts);
     if (payload.v !== 1 || !Number.isFinite(age) || age < -60000 || age > 15 * 60 * 1000) return null;
-    if (typeof payload.nonce !== 'string' || !/^[A-Za-z0-9_-]{20,24}$/.test(payload.nonce)) return null;
+    if (typeof payload.nonce !== 'string' || !/^[A-Za-z0-9_-]{20,24}$/.test(payload.nonce) ||
+        payload.nonce !== cookieNonce) return null;
     if (payload.manual === true) return { manual: true, returnTo: null };
     if (typeof payload.returnTo !== 'string' || payload.returnTo.length > 2048) return null;
     const target = new URL(payload.returnTo);
@@ -762,30 +767,38 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
       catch (_) { return json({ error: 'No se pudo iniciar OAuth.' }, 503); }
       const q = new URLSearchParams({
         client_id: env.STRAVA_CLIENT_ID, response_type: 'code', approval_prompt: 'auto',
-        scope: 'read,activity:read_all', redirect_uri: url.origin + '/callback', state
+        scope: 'read,activity:read_all', redirect_uri: url.origin + '/callback', state: state.value
       });
       return new Response(null, {
         status: 302,
-        headers: { ...SECURITY_HEADERS, Location: 'https://www.strava.com/oauth/authorize?' + q.toString() }
+        headers: {
+          ...SECURITY_HEADERS,
+          Location: 'https://www.strava.com/oauth/authorize?' + q.toString(),
+          'Set-Cookie': OAUTH_COOKIE + '=' + state.nonce + '; Path=/; Max-Age=900; HttpOnly; Secure; SameSite=Lax'
+        }
       });
     }
 
     if (url.pathname === '/callback') {
       if (req.method !== 'GET') return json({ error: 'Metodo no permitido.' }, 405);
-      const state = await verifyOAuthState(env, url.searchParams.get('state') || '');
-      if (!state) return json({ error: 'Estado OAuth inválido o caducado. Inicia de nuevo la autorización.' }, 400);
+      const cookieHeader = req.headers.get('Cookie') || '';
+      const cookieNonce = cookieHeader.split(';').map(part => part.trim())
+        .find(part => part.startsWith(OAUTH_COOKIE + '='))?.slice(OAUTH_COOKIE.length + 1) || '';
+      const clearOAuthCookie = OAUTH_COOKIE + '=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax';
+      const state = await verifyOAuthState(env, url.searchParams.get('state') || '', cookieNonce);
+      if (!state) return json({ error: 'Estado OAuth inválido, no vinculado a este navegador o caducado. Inicia de nuevo la autorización.' }, 400, { 'Set-Cookie': clearOAuthCookie });
       const code = url.searchParams.get('code');
-      if (code && (code.length > 512 || !/^[A-Za-z0-9._~-]+$/.test(code))) return json({ error: 'Código OAuth no válido.' }, 400);
+      if (code && (code.length > 512 || !/^[A-Za-z0-9._~-]+$/.test(code))) return json({ error: 'Código OAuth no válido.' }, 400, { 'Set-Cookie': clearOAuthCookie });
       if (!code) {
         if (state.manual) {
           return new Response('Autorización cancelada. Puedes cerrar esta pestaña.', {
-            status: 200, headers: { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' }
+            status: 200, headers: { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8', 'Set-Cookie': clearOAuthCookie }
           });
         }
-        return new Response(null, { status: 302, headers: { ...SECURITY_HEADERS, Location: state.returnTo } });
+        return new Response(null, { status: 302, headers: { ...SECURITY_HEADERS, Location: state.returnTo, 'Set-Cookie': clearOAuthCookie } });
       }
       if (!env.STRAVA_CLIENT_ID || !env.STRAVA_CLIENT_SECRET)
-        return json({ error: 'Configuración OAuth incompleta.' }, 503);
+        return json({ error: 'Configuración OAuth incompleta.' }, 503, { 'Set-Cookie': clearOAuthCookie });
       let tokenResponse;
       try {
         tokenResponse = await fetch('https://www.strava.com/oauth/token', {
@@ -798,13 +811,13 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
           signal: AbortSignal.timeout(15000)
         });
       } catch (_) {
-        return json({ error: 'No se pudo contactar con Strava.' }, 502);
+        return json({ error: 'No se pudo contactar con Strava.' }, 502, { 'Set-Cookie': clearOAuthCookie });
       }
-      if (!tokenResponse.ok) return json({ error: 'Strava rechazó el código.' }, 502);
+      if (!tokenResponse.ok) return json({ error: 'Strava rechazó el código.' }, 502, { 'Set-Cookie': clearOAuthCookie });
       const tokens = await tokenResponse.json().catch(() => null);
       if (!tokens || typeof tokens.access_token !== 'string' || typeof tokens.refresh_token !== 'string' ||
           !Number.isFinite(Number(tokens.expires_at)))
-        return json({ error: 'Strava devolvió una respuesta OAuth incompleta.' }, 502);
+        return json({ error: 'Strava devolvió una respuesta OAuth incompleta.' }, 502, { 'Set-Cookie': clearOAuthCookie });
       const pack = b64url(JSON.stringify({
         access_token: tokens.access_token, refresh_token: tokens.refresh_token,
         expires_at: Number(tokens.expires_at)
@@ -822,13 +835,14 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
           headers: {
             ...SECURITY_HEADERS,
             'Content-Type': 'text/html; charset=utf-8',
+            'Set-Cookie': clearOAuthCookie,
             'Content-Security-Policy': "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"
           }
         });
       }
       const target = new URL(state.returnTo);
       target.hash = 'strava=' + pack;
-      return new Response(null, { status: 302, headers: { ...SECURITY_HEADERS, Location: target.toString() } });
+      return new Response(null, { status: 302, headers: { ...SECURITY_HEADERS, Location: target.toString(), 'Set-Cookie': clearOAuthCookie } });
     }
 
     if (url.pathname === '/refresh') {
