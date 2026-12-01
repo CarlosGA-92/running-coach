@@ -32,15 +32,15 @@ test('flujo principal de navegación en escritorio', async ({ page }) => {
 
 test('CSP propuesta permite cargar la app y navegar sin violaciones', async ({ page }) => {
   await page.addInitScript(() => {
-    window.__cspViolations = [];
+    globalThis.__cspViolations = [];
     document.addEventListener('securitypolicyviolation', event => {
-      window.__cspViolations.push(event.violatedDirective + ':' + event.blockedURI);
+      globalThis.__cspViolations.push(event.violatedDirective + ':' + event.blockedURI);
     });
   });
   await page.goto('/');
   await page.locator('#app nav').getByRole('button', { name: /Calendario/ }).click();
   await expect(page.locator('#app nav').getByRole('button', { name: /Calendario/ })).toHaveClass(/on/);
-  const violations = await page.evaluate(() => window.__cspViolations);
+  const violations = await page.evaluate(() => globalThis.__cspViolations);
   expect(violations).toEqual([]);
 });
 
@@ -58,7 +58,7 @@ test('payload HTML sintético en el estado no crea elementos ejecutables', async
   await page.reload();
   await expect(page.locator('#app nav')).toBeVisible();
   await expect(page.locator('#app img[src="x"]')).toHaveCount(0);
-  expect(await page.evaluate(() => window.__rcaXss)).toBeUndefined();
+  expect(await page.evaluate(() => globalThis.__rcaXss)).toBeUndefined();
 });
 
 test('la aplicación cabe en viewport móvil', async ({ page }) => {
