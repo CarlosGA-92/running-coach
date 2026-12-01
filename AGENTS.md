@@ -83,7 +83,7 @@ La autorización para una fase no implica autorización para ninguna de estas ac
 
 ## Reglas específicas de la PWA
 - La versión de caché se define en un único punto (`CACHE_VERSION` en `sw.js`). Los recursos del HTML no deben duplicar versiones en query strings.
-- Al cambiar recursos estáticos, incrementa `CACHE_VERSION` para forzar una instalación de caché completa y atómica.
+- `CACHE_VERSION` debe derivarse automáticamente de `site.github.build_revision` en Jekyll; no mantener contadores manuales. Cada commit publicado crea una clave de caché nueva y fuerza una instalación completa y atómica.
 - El Service Worker solo administra caches con el prefijo propio de Running Coach. Nunca borres caches ajenos.
 - La activación/actualización del Service Worker no debe leer, borrar, migrar ni sobrescribir `localStorage` o IndexedDB. El estado deportivo local debe sobrevivir a cualquier actualización de recursos.
 - No cachees respuestas de APIs, OAuth ni servicios externos. La caché offline se limita a recursos estáticos y navegación de la aplicación.
