@@ -42,6 +42,28 @@
 - No se ha desplegado, subido como nueva versión ni cambiado ningún binding/secret/ruta.
 - Este procedimiento queda como puerta obligatoria para cualquier despliegue backend futuro.
 
+## Conexión segura de solo lectura (paso prioritario)
+
+La primera conexión debe permitir únicamente inspeccionar el script y metadatos de despliegue. No debe poder desplegar, editar scripts, alterar bindings, consultar valores secretos ni escribir en D1.
+
+1. Preferencia: usar una integración oficial de Cloudflare con permiso de lectura acotado al Account y al recurso Workers Scripts.
+2. Si se usa API Token, crearlo en Cloudflare con **Workers Scripts:Read** únicamente y limitarlo a la cuenta que contiene Running Coach. No usar Global API Key ni un token de edición/administración.
+3. No pegar el token en ChatGPT, GitHub, PR, documentación ni terminal compartida. Guardarlo en el gestor de contraseñas y, si se ejecuta localmente, cargarlo en una variable de entorno de esa sesión.
+4. No guardar el token como GitHub Secret para esta primera auditoría: la comparación inicial debe ser manual/solo lectura, sin habilitar workflows con acceso a Cloudflare.
+5. Si el proveedor de integración requiere permisos de escritura, gestión general de cuenta, SSH o control de servidores, no instalarlo para esta tarea. La conexión no debe ampliar el alcance más allá de leer Workers Scripts y metadatos mínimos.
+6. Si no puede obtenerse un permiso realmente read-only, detenerse y solicitar una alternativa; no sustituirlo por un token más potente.
+
+En el entorno actual no hay un conector Cloudflare directo disponible. La integración SentinelX localizada durante la búsqueda ofrece capacidades mucho más amplias de administración de hosts y servicios; no se instala ni se recomienda para esta auditoría por exceso de privilegios. Hasta disponer de una vía read-only adecuada, el código desplegado permanece sin verificar.
+
+## Backup mínimo previo a cualquier cambio
+
+- Descargar y conservar fuera del repositorio público el script activo exacto de cada Worker, su Version ID, Deployment ID, timestamp y SHA-256.
+- Exportar/respaldar D1 por un procedimiento independiente y verificar que el archivo de backup se puede leer/restaurar en entorno aislado. No se requiere backup D1 para la auditoría estática ni para comparar scripts.
+- Registrar nombres de bindings, dominios, compatibility date y configuración no secreta. No registrar valores de secrets.
+- Identificar la última versión buena y confirmar que Cloudflare permite seleccionarla para rollback. El backup del script no sustituye al rollback versionado.
+- Guardar un manifiesto de recuperación privado con SHA, Worker name, versión buena, binding names y procedimiento. Nunca subirlo al repo público.
+- La recuperación del Worker no revierte D1, KV ni otros datos; mantenerlos fuera del alcance de rollback del código.
+
 ## Descarga y comparación exacta del script desplegado
 
 Cloudflare ofrece un endpoint de solo lectura que devuelve el contenido del Worker, sin JSON envolvente:
