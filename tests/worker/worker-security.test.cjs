@@ -22,7 +22,7 @@ function makeEnv(extra = {}) {
   return {
     APP_ORIGIN,
     STRAVA_CLIENT_ID: 'synthetic-client-id',
-    STRAVA_CLIENT_SECRET: 'synthetic-client-secret',
+    STRAVA_CLIENT_SECRET: 'test-secret-123',
     ALLOWED_STRAVA_ATHLETE_ID: '12345',
     ...extra
   };
@@ -104,7 +104,7 @@ test('callback OAuth normal vuelve al mismo origen y entrega el paquete en el fr
     assert.equal(String(url), 'https://www.strava.com/oauth/token');
     return jsonResponse({
       access_token: 'synthetic-access-token',
-      refresh_token: 'synthetic-refresh-token',
+      refresh_token: 'refresh-token',
       expires_at: 1999999999
     });
   }, async () => {
@@ -134,7 +134,7 @@ test('callback OAuth manual devuelve CSP nonce y no usa handlers inline', async 
     assert.equal(String(url), 'https://www.strava.com/oauth/token');
     return jsonResponse({
       access_token: 'synthetic-access-token',
-      refresh_token: 'synthetic-refresh-token',
+      refresh_token: 'refresh-token',
       expires_at: 1999999999
     });
   }, async () => {
@@ -165,7 +165,7 @@ test('refresh rechaza origen cruzado y token malformado antes de contactar con S
     const wrongOrigin = await call('/refresh', {
       method: 'POST',
       headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: 'synthetic-refresh-token' })
+      body: JSON.stringify({ refresh_token: 'refresh-token' })
     });
     assert.equal(wrongOrigin.status, 403);
 
@@ -200,20 +200,20 @@ test('refresh válido conserva el contrato de tokens y devuelve no-store', async
     assert.equal(String(url), 'https://www.strava.com/oauth/token');
     return jsonResponse({
       access_token: 'synthetic-new-access-token',
-      refresh_token: 'synthetic-new-refresh-token',
+      refresh_token: 'new-refresh-token',
       expires_at: 1999999999
     });
   }, async () => {
     const response = await call('/refresh', {
       method: 'POST',
       headers: { Origin: APP_ORIGIN, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: 'synthetic-old-refresh-token' })
+      body: JSON.stringify({ refresh_token: 'old-refresh-token' })
     });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('Cache-Control'), 'no-store');
     assert.deepEqual(await response.json(), {
       access_token: 'synthetic-new-access-token',
-      refresh_token: 'synthetic-new-refresh-token',
+      refresh_token: 'new-refresh-token',
       expires_at: 1999999999
     });
   });
@@ -224,7 +224,7 @@ test('proxy Strava rechaza origen no permitido sin consultar upstream', async ()
     const response = await call('/api/athlete/activities?page=1&per_page=100', {
       headers: {
         Origin: 'https://evil.example',
-        Authorization: 'Bearer synthetic-token-123456'
+        Authorization: 'Bearer token-123456'
       }
     });
     assert.equal(response.status, 403);
@@ -244,7 +244,7 @@ test('proxy Strava verifica atleta, allowlist de paths y parámetros y responde 
   }, async () => {
     const headers = {
       Origin: APP_ORIGIN,
-      Authorization: 'Bearer synthetic-token-valid-123456'
+      Authorization: 'Bearer token-valid-123456'
     };
     const response = await call('/api/athlete/activities?page=1&per_page=100', { headers });
     assert.equal(response.status, 200);
@@ -266,7 +266,7 @@ test('proxy Strava no permite una cuenta distinta a la autorizada', async () => 
     const response = await call('/api/athlete/activities?page=1&per_page=100', {
       headers: {
         Origin: APP_ORIGIN,
-        Authorization: 'Bearer synthetic-token-other-account'
+        Authorization: 'Bearer token-other-account'
       }
     });
     assert.equal(response.status, 403);
@@ -298,7 +298,7 @@ test('sincronización multidispositivo conserva el contrato de lectura de estado
     const response = await call('/state', {
       headers: {
         Origin: APP_ORIGIN,
-        Authorization: 'Bearer synthetic-state-token-123456',
+        Authorization: 'Bearer state-token-123456',
         'CF-Connecting-IP': 'state-success-test'
       }
     }, { DB: db });
@@ -338,7 +338,7 @@ test('biblioteca de rutas conserva el contrato de lectura y filtra por atleta', 
     const response = await call('/routes', {
       headers: {
         Origin: APP_ORIGIN,
-        Authorization: 'Bearer synthetic-routes-token-123456',
+        Authorization: 'Bearer routes-token-123456',
         'CF-Connecting-IP': 'routes-success-test'
       }
     }, { DB: db });
@@ -361,7 +361,7 @@ test('Coach IA mantiene el contrato de respuesta con el binding simulado', async
       method: 'POST',
       headers: {
         Origin: APP_ORIGIN,
-        Authorization: 'Bearer synthetic-coach-success-token',
+        Authorization: 'Bearer coach-success-token',
         'Content-Type': 'application/json',
         'CF-Connecting-IP': 'coach-success-test'
       },
@@ -399,7 +399,7 @@ test('Intervals.icu conserva el contrato de publicación de una sesión Run', as
       method: 'POST',
       headers: {
         Origin: APP_ORIGIN,
-        Authorization: 'Bearer synthetic-intervals-token',
+        Authorization: 'Bearer intervals-token',
         'Content-Type': 'application/json',
         'CF-Connecting-IP': 'intervals-success-test'
       },
@@ -407,7 +407,7 @@ test('Intervals.icu conserva el contrato de publicación de una sesión Run', as
         id: 'session01', date: '2026-12-02', title: 'Rodaje sintético',
         items: [{ t: 'b', kind: 'carrera', min: 30, kmh: 9 }]
       })
-    }, { INTERVALS_API_KEY: 'synthetic-intervals-key', INTERVALS_ATHLETE_ID: 'i12345' });
+    }, { INTERVALS_API_KEY: 'icu-key-123', INTERVALS_ATHLETE_ID: 'i12345' });
     assert.equal(response.status, 200);
     const result = await response.json();
     assert.equal(result.id, 456);
@@ -424,7 +424,7 @@ test('rate limiter detiene Coach IA antes de ejecutar el servicio', async () => 
       method: 'POST',
       headers: {
         Origin: APP_ORIGIN,
-        Authorization: 'Bearer synthetic-coach-token-123456',
+        Authorization: 'Bearer coach-token-123456',
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({ message: 'synthetic request' })
@@ -489,7 +489,7 @@ test('webhook de borrado elimina solo tras confirmar 404 en Strava y conserva el
   await withFetch(async url => {
     const target = String(url);
     if (target === 'https://www.strava.com/oauth/token')
-      return jsonResponse({ access_token: 'synthetic-v4-access', refresh_token: 'synthetic-v4-rotated', expires_at: 1999999999 });
+      return jsonResponse({ access_token: 'synthetic-v4-access', refresh_token: 'v4-rotated', expires_at: 1999999999 });
     if (target === 'https://www.strava.com/api/v3/activities/987')
       return new globalThis.Response(null, { status: 404 });
     throw new Error('Upstream inesperado: ' + target);
