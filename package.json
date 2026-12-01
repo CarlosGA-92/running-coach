@@ -8,10 +8,11 @@
     "check:secrets": "node scripts/check-secrets.cjs",
     "check:pwa": "node scripts/check-pwa-versions.cjs",
     "build:preview": "node scripts/build-preview.cjs",
-    "test:unit": "node --test tests/unit/*.test.cjs",
+    "test:unit": "node --test tests/unit/*.test.cjs tests/worker/*.test.cjs",
     "test:e2e": "playwright test",
     "test": "npm run check:syntax && npm run test:unit && npm run check:pwa",
-    "lint": "eslint scripts tests playwright.config.cjs"
+    "lint": "eslint scripts tests playwright.config.cjs",
+    "test:worker": "node --test tests/worker/*.test.cjs"
   },
   "devDependencies": {
     "@playwright/test": "1.56.1",
