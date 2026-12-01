@@ -60,6 +60,6 @@ Fuentes de diseño: [Cloudflare Workers Rate Limiting](https://developers.cloudf
 - Webhook V4: validación de owner/object/event, create verifica atleta; delete solo elimina si Strava confirma 404. Refresh token V4 con caché efímera por isolate, deduplicación y un reintento tras rotación concurrente.
 - Cabeceras no-store, nosniff, Referrer-Policy, X-Frame-Options y CSP por defecto restrictiva en respuestas del Worker.
 - app.js escapa atributos y texto de estado, elimina handler inline; index.html lleva CSP meta en esta rama.
-- 17 pruebas de Worker con fetch/DB/AI simulados: OAuth y cookie, refresh, proxy Strava, lectura de estado multidispositivo, biblioteca de rutas, Coach IA, publicación Intervals, rate limit, webhook y CORS. Pendiente resultado CI.
+- 18 pruebas de Worker con fetch/DB/AI simulados: OAuth y cookie, refresh, proxy Strava, lectura de estado multidispositivo, biblioteca de rutas, Coach IA, publicación Intervals, rate limit, webhook y CORS. Pendiente resultado CI.
 - Sin cambios de esquema D1, secretos, bindings, rutas, permisos ni despliegue.
 
