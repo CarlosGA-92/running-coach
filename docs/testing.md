@@ -81,7 +81,7 @@ La compilación de Jekyll se ha ejecutado en GitHub Actions y la allowlist compr
 
 ## Cómo interpretar resultados
 - **Fallo de sintaxis/unitarios/E2E:** revisar el test y el código implicado; no corregir automáticamente la lógica deportiva fuera de una fase autorizada.
-- **Aviso PWA v91/v90:** problema conocido preexistente. Documentar hasta que se autorice su corrección.
+- **Fallo PWA:** revisar la variable `site.github.build_revision`, el front matter de `sw.js` y la alineación entre HTML y precache.
 - **Posible secreto:** no copiar el valor a logs, chat ni issues. Identificar el servicio y archivo/commit de forma segura, detener la publicación y rotar la credencial si es real.
 - **Fallo de instalación/browser:** revisar compatibilidad de Playwright/Chromium y repetir en el mismo runner antes de atribuirlo a la app.
 
@@ -89,13 +89,13 @@ La compilación de Jekyll se ha ejecutado en GitHub Actions y la allowlist compr
 - No se prueba integración real con Strava, Intervals, Cloudflare Worker o D1.
 - No se hacen pruebas de restauración, webhooks ni sincronización cloud en esta fase.
 - No se prueba instalación PWA real en iOS.
-- No se comparan capturas contra un baseline visual previamente aprobado.
+- Los snapshots de navegación comparan contra baselines versionadas para Chromium/Linux; no cubren la interfaz completa.
 - La ejecución local no se ha podido realizar desde el conector GitHub; los resultados de ejecución autoritativos serán los de GitHub Actions una vez abierto el PR.
 
 
 ## Fase 3 — pruebas ampliadas de PWA y regresión
-- El checker PWA ahora es bloqueante: `npm run check:pwa` falla ante versiones duplicadas, recursos esenciales fuera del precache, registro del Service Worker sin `updateViaCache: none` o limpieza de caches ajenos/datos locales.
-- El Service Worker usa `CACHE_VERSION` como fuente única de versión de caché; el HTML no duplica versiones en query strings.
+- El checker PWA es bloqueante: `npm run check:pwa` falla si falta el SHA automático de Pages, si hay recursos HTML fuera del precache, si el registro no usa `updateViaCache: none` o si el Service Worker toca almacenamiento local o amplía la limpieza de caches.
+- `CACHE_VERSION` se sustituye en publicación por `site.github.build_revision`; no hay contador manual. El HTML no duplica versiones en query strings.
 - E2E usa solo `127.0.0.1` y endpoints `/__test__` del servidor local. Los tests bloquean peticiones HTTPS externas.
 - La suite cubre navegación, viewport móvil, registro de peso, registro manual de carrera, valoración de sensaciones, instalación/prerrequisitos de PWA, offline, reconexión, actualización de Service Worker y conservación del estado guardado.
 - Las pruebas visuales comparan la navegación de escritorio y móvil con PNG de referencia versionados en el repositorio. No actualizar snapshots automáticamente en CI.
@@ -103,14 +103,14 @@ La compilación de Jekyll se ha ejecutado en GitHub Actions y la allowlist compr
 
 
 ## Resultados Fase 3 — GitHub Actions
-Ejecución final #46642414817: `npm ci` correcto; sintaxis y ESLint correctos; 10/10 pruebas unitarias; checker PWA bloqueante correcto; escaneo heurístico sin coincidencias; Playwright Chromium 9/9. Artefacto `playwright-report` disponible durante 7 días. La suite cubre instalación/prerrequisitos de manifest y Service Worker, offline/reconexión, actualización y conservación del almacenamiento local, registro de peso, carrera manual y sensaciones, navegación móvil/escritorio y dos capturas de referencia.
+Ejecución anterior #46642414817: `npm ci` correcto; sintaxis y ESLint correctos; 10/10 pruebas unitarias; checker PWA bloqueante correcto; escaneo heurístico sin coincidencias; Playwright Chromium 9/9. Esta ejecución antecede al versionado automático por SHA y a la incorporación de WebKit; consultar el último run del PR #3 para el resultado vigente.
 
 ### Comprobaciones pendientes en iPhone físico (Safari/iOS)
-1. Después de una futura integración/publicación, abrir la URL en Safari y usar Compartir → Añadir a pantalla de inicio.
-2. Abrir desde el icono y confirmar que funciona en modo standalone.
-3. Con la app ya abierta al menos una vez, activar modo avión y comprobar que la interfaz y recursos principales cargan; desactivarlo y confirmar reconexión.
-4. Antes de comprobar una actualización real, exportar una copia local desde Ajustes. Tras publicar una nueva versión, abrir de nuevo la PWA y comprobar que carreras, pesajes, perfil y calendario siguen presentes.
-5. Confirmar que Safari no conserva una versión antigua tras cerrar y volver a abrir la PWA.
+1. **No elimines la PWA ni la vuelvas a instalar.** Mantén el icono y los datos actuales.
+2. Con conexión, abre Running Coach desde el icono ya instalado y espera a que cargue. Cierra completamente la PWA y vuelve a abrirla una vez para forzar la comprobación del Service Worker.
+3. Comprueba en la app que siguen presentes carreras, pesajes, perfil, calendario y ajustes de sincronización.
+4. Activa modo avión, cierra y vuelve a abrir la PWA. Comprueba que la interfaz y recursos principales cargan; después desactiva modo avión y confirma que vuelve la conexión.
+5. Si parece seguir una versión antigua, cierra la PWA por completo, abre Safari en la misma URL, espera a que actualice y vuelve a abrir el icono. No borres datos de sitios web ni desinstales la PWA como primer recurso.
 
 Estas comprobaciones no se han realizado desde Chromium ni se deben considerar aprobadas hasta ejecutarlas en un iPhone. No es necesario conectar Strava ni D1 para ellas.
 
