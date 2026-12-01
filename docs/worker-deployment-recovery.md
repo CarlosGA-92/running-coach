@@ -39,3 +39,45 @@
 - No se ha accedido a Cloudflare ni se ha consultado el código desplegado.
 - No se ha desplegado, subido como nueva versión ni cambiado ningún binding/secret/ruta.
 - Este procedimiento queda como puerta obligatoria para cualquier despliegue backend futuro.
+
+## Descarga y comparación exacta del script desplegado
+
+Cloudflare ofrece un endpoint de solo lectura que devuelve el contenido del Worker, sin JSON envolvente:
+
+- GET /accounts/{account_id}/workers/scripts/{script_name}/content/v2
+- Requiere un API Token con permiso Workers Scripts Read (no usar Global API Key).
+
+Ejemplo PowerShell en un equipo autorizado. Los valores se guardan en variables de entorno de la sesión; nunca en el repositorio ni en el historial del script:
+
+\`\`\`powershell
+$headers = @{ Authorization = "Bearer $env:CF_API_TOKEN" }
+$remote = Join-Path $env:TEMP "running-coach-worker-cloudflare.js"
+$uri = "https://api.cloudflare.com/client/v4/accounts/$env:CF_ACCOUNT_ID/workers/scripts/$env:CF_WORKER_NAME/content/v2"
+
+Invoke-WebRequest -Uri $uri -Headers $headers -OutFile $remote
+Get-FileHash .\worker.js -Algorithm SHA256
+Get-FileHash $remote -Algorithm SHA256
+\`\`\`
+
+Si los SHA-256 coinciden, queda demostrada la identidad byte a byte del script. Si no coinciden, no desplegar: comparar el archivo privado con el commit candidato y documentar las diferencias. No asumir equivalencia por tener endpoints o nombres parecidos. Si el script desplegado está empaquetado/minificado, reconciliar primero el proceso de build para comparar el artefacto equivalente.
+
+Para registrar el estado de versiones/despliegues (sin modificar nada):
+
+\`\`\`powershell
+npx wrangler deployments list --name $env:CF_WORKER_NAME --json
+npx wrangler versions list --name $env:CF_WORKER_NAME
+\`\`\`
+
+## Carga no activa y rollback
+
+- wrangler versions upload sube una versión que no se despliega inmediatamente. No equivale a probarla con el tráfico de producción; cualquier preview requiere un destino aislado y bindings/datos de prueba.
+- Para recuperación, usar el Version ID bueno que se registró antes del cambio:
+
+\`\`\`powershell
+npx wrangler rollback <VERSION_ID_BUENO> --name $env:CF_WORKER_NAME --message "Rollback Running Coach"
+\`\`\`
+
+El rollback crea un nuevo deployment que activa la versión seleccionada al 100% en las rutas y dominios del Worker. No revierte D1, KV ni otros recursos; cualquier cambio de esquema/datos requiere un procedimiento independiente y compatible hacia atrás.
+
+No se ejecutó ninguno de estos comandos en esta fase. Se documentan como procedimiento futuro, sujeto a autorización explícita.
+
