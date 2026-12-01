@@ -1,0 +1,38 @@
+name: Temporary lockfile and Pages verification
+
+on:
+  push:
+    branches:
+      - test/phase-2-quality-automation
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: test/phase-2-quality-automation
+          fetch-depth: 1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+          cache: npm
+      - name: Generate authentic npm lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Show lockfile for controlled retrieval
+        run: |
+          echo "LOCKFILE_BEGIN"
+          cat package-lock.json
+          echo "LOCKFILE_END"
+      - name: Upload lockfile artifact
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        with:
+          name: phase2-package-lock
+          path: package-lock.json
+          retention-days: 1
+      - name: Install Ruby and Jekyll
+        uses: ruby/setup-ruby@a4effe ಅವರನ್ನು
