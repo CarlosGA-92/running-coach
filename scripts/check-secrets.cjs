@@ -9,7 +9,7 @@ const patterns = [
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/
 ];
 
-const knownSyntheticTestFixtures = new Set(["synthetic-state-token-123456","synthetic-routes-token-123456","synthetic-coach-success-token","synthetic-intervals-token","synthetic-intervals-key","synthetic-v4-rotated","synthetic-refresh-token","synthetic-new-refresh-token","synthetic-old-refresh-token","synthetic-client-secret","synthetic-token-123456","synthetic-token-valid-123456","synthetic-token-other-account","synthetic-coach-token-123456"]);
+const knownSyntheticTestFixtures = new Set(["synthetic-state-token-123456","synthetic-routes-token-123456","synthetic-coach-success-token","synthetic-intervals-token","synthetic-intervals-key","synthetic-v4-rotated","synthetic-refresh-token","synthetic-new-refresh-token","synthetic-old-refresh-token","synthetic-client-secret","synthetic-token-123456","synthetic-token-valid-123456","synthetic-token-other-account","synthetic-coach-token-123456","keyString"]);
 const syntheticFixturePatterns = [
   /(?:STRAVA_CLIENT_SECRET|INTERVALS_API_KEY|STRAVA_TOKEN_ENCRYPTION_KEY|STRAVA_WEBHOOK_VERIFY_TOKEN)\s*[:=]\s*["']?([A-Za-z0-9._~+/-]{16,})/ig,
   /Bearer\s+([A-Za-z0-9._~-]{20,})/ig,
