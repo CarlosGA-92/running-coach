@@ -30,7 +30,7 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 2. Node.js Test Runner para pruebas unitarias sin framework adicional.
 3. Playwright fijado como dependencia de desarrollo para E2E y capturas visuales de humo.
 4. GitHub Actions solo para PR, con `contents: read`, sin secretos, sin SQL y sin despliegues.
-5. Escaneo heurístico del historial completo alcanzable en checkout; nunca imprimir valores detectados.
+5. Escaneo heurístico de toda la ascendencia de la revisión comprobada (incluidas líneas eliminadas), sin mezclar ramas remotas ajenas; nunca imprimir valores detectados.
 6. Comprobación PWA bloqueante: el SHA `site.github.build_revision` de Jekyll identifica automáticamente cada versión publicada; sin contador manual.
 7. `package-lock.json` generado por `npm install --package-lock-only` en GitHub Actions (Node 22), recuperado del artefacto temporal e incorporado al repositorio. CI usa `npm ci --ignore-scripts --no-audit --no-fund`.
 8. No se dispone de ejecución de navegador/Node local desde el conector GitHub; los resultados reales de ejecución deben proceder de GitHub Actions.
