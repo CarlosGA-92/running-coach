@@ -44,6 +44,10 @@ for (const file of required) {
 if (!/const CACHE_NAME = CACHE_PREFIX \+ CACHE_VERSION/.test(swCode)) {
   errors.push('El nombre del cache debe derivarse de CACHE_PREFIX + CACHE_VERSION');
 }
+if (!/const response = await fetch\(request\)/.test(swCode) ||
+    !/const cached = await cache\.match\(request, \{ ignoreSearch: true \}\)/.test(swCode)) {
+  errors.push('Los recursos estáticos deben usar network-first y fallback a la caché propia');
+}
 if (!/register\s*\(\s*['"]sw\.js['"]\s*,\s*\{\s*updateViaCache:\s*['"]none['"]\s*\}\s*\)/.test(app)) {
   errors.push('El registro del Service Worker debe usar updateViaCache: none');
 }
