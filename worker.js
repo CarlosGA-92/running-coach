@@ -908,9 +908,12 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
       if (req.method !== 'GET') return json({ error: 'Metodo no permitido.' }, 405);
       if (req.headers.get('Origin') !== env.APP_ORIGIN) return json({ error: 'Origen no permitido.' }, 403);
       const path = url.pathname.slice(4);
-      const isActivityStream = /^\/activities\/[1-9]\d{0,19}\/streams$/.test(path);
+      const isAthleteProfile = path === '/athlete';
       const isActivityList = path === '/athlete/activities';
-      if (!isActivityList && !isActivityStream) return json({ error: 'ruta no permitida' }, 403);
+      const isActivityDetail = /^\/activities\/[1-9]\d{0,19}$/.test(path);
+      const isActivityStream = /^\/activities\/[1-9]\d{0,19}\/streams$/.test(path);
+      if (!isAthleteProfile && !isActivityList && !isActivityDetail && !isActivityStream)
+        return json({ error: 'ruta no permitida' }, 403);
 
       const auth = req.headers.get('Authorization') || '';
       if (!/^Bearer [A-Za-z0-9_-]{10,}$/.test(auth)) return json({ error: 'Autoriza Strava.' }, 401);
@@ -927,7 +930,7 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
             [...url.searchParams.keys()].some(k => !['keys','key_by_type'].includes(k)) ||
             (url.searchParams.has('key_by_type') && url.searchParams.get('key_by_type') !== 'true'))
           return json({ error: 'Parametros de streams no permitidos.' }, 400);
-      } else {
+      } else if (isActivityList) {
         if ([...url.searchParams.keys()].some(k => !['page','per_page'].includes(k)) ||
             url.searchParams.getAll('page').length > 1 || url.searchParams.getAll('per_page').length > 1)
           return json({ error: 'Parametros de actividades no permitidos.' }, 400);
@@ -936,6 +939,8 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
         if (!Number.isInteger(page) || page < 1 || page > 10 ||
             !Number.isInteger(perPage) || perPage < 1 || perPage > 100)
           return json({ error: 'Paginación no permitida.' }, 400);
+      } else if ([...url.searchParams.keys()].length) {
+        return json({ error: 'Esta ruta no admite parámetros.' }, 400);
       }
 
       let response;
@@ -946,6 +951,11 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
           signal: AbortSignal.timeout(15000)
         });
       } catch (_) { return json({ error: 'Strava no responde.' }, 502); }
+      if (isActivityDetail && response.ok) {
+        const detail = await response.clone().json().catch(() => null);
+        if (String(detail?.athlete?.id || '') !== identity.id)
+          return json({ error: 'Actividad de otro atleta.' }, 403);
+      }
       return new Response(response.body, {
         status: response.status,
         headers: {
