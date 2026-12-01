@@ -89,7 +89,7 @@ La compilación de Jekyll se ha ejecutado en GitHub Actions y la allowlist compr
 - E2E usa solo `127.0.0.1` y endpoints `/__test__` del servidor local. Los tests bloquean peticiones HTTPS externas.
 - La suite cubre navegación, viewport móvil, registro de peso, registro manual de carrera, valoración de sensaciones, instalación/prerrequisitos de PWA, offline, reconexión, actualización de Service Worker y conservación del estado guardado.
 - Las pruebas visuales comparan la navegación de escritorio y móvil con PNG de referencia versionados en el repositorio. No actualizar snapshots automáticamente en CI.
-- La actualización de Service Worker elimina exclusivamente caches con prefijo `rca-static-`; nunca manipula localStorage ni IndexedDB.
+- La actualización de Service Worker elimina exclusivamente caches anteriores con prefijo `rca-static-` y el cache legado conocido `rca-v90`; conserva caches de otras aplicaciones y nunca manipula localStorage ni IndexedDB.
 
 
 ## Resultados Fase 3 — GitHub Actions
