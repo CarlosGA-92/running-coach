@@ -368,7 +368,10 @@ test('sincronización multidispositivo conserva el contrato de guardado con cont
   let savedArgs;
   const db = {
     prepare(sql) {
-      assert.match(sql, /UPDATE running_coach_state SET revision=revision\+1/);
+      if (sql.includes('SELECT revision FROM running_coach_state')) {
+        return { bind: () => ({ first: async () => ({ revision: 7 }) }) };
+      }
+      assert.match(sql, /UPDATE running_coach_state SET data_json=\?,revision=revision\+1/);
       return {
         bind(...args) {
           savedArgs = args;
