@@ -19,7 +19,7 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 | Auditoría inicial | Completada | Inspección estática de arquitectura, cliente, Worker, PWA, D1 inferida, GitHub y Pages. |
 | Fase 1 — documentación y gobierno | Integrada | PR #1 integrado mediante squash en `main` (commit `c3c6578`). Documentación y reglas de gobierno publicadas. |
 | Fase 2 — base de calidad | Integrada | PR #2 integrado mediante squash en commit `07aa9d8`. `npm ci`, 10/10 unitarias, 3/3 E2E, Jekyll y allowlist de Pages verificados. Pages deployment #46641164881 completado con éxito. |
-| Fase 3 — protección PWA y pruebas | CI verde; lista para integrar PR #3 | Versionado automático por SHA de Pages en HTML y SW, network-first para evitar mezclas, limpieza acotada de caches, datos preservados, E2E Chromium + WebKit 14/14 y preview aislado. Integración autorizada; iPhone físico pendiente tras publicar. |
+| Fase 3 — protección PWA y pruebas | Integrada y publicada | PR #3 integrado en `main` mediante squash, commit `333dd9597d7deb728376bb06270475f8e81335a4`. CI #46649454909: 10/10 unitarias y 14/14 Playwright (Chromium 9/9, WebKit 5/5); Pages deployment #46649747699 completado con éxito. Validación física en iPhone pendiente. |
 | Fase 4 — seguridad del Worker | Autorizada; preparación tras Fase 3 | Rama independiente. Auditoría OAuth/state/refresh, autenticación/autorización, interpolación HTML/XSS, CSP, abuso de endpoints y pruebas simuladas. No desplegar Worker ni cambiar producción. |
 | Fase 5 — D1 y migraciones | Pendiente | Obtener esquema real en solo lectura, definir baseline y migraciones locales/staging; producción solo con aprobación explícita. |
 | Fase 6 — despliegue controlado | Pendiente | Pipeline Pages/Worker con staging y aprobación manual para producción; sin despliegue automático no aprobado. |
@@ -135,3 +135,18 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - Preview aislado de 10 archivos generado con SHA `23a49411974f5ef1b071b3b89b495fc9b3dc66e1`; artefacto disponible siete días. No se publicó ni modificó Pages/Worker.
 - PR #3 queda listo para integración autorizada. Tras merge, comprobar build/deploy de GitHub Pages y contenido servido de `index.html`/`sw.js` antes de pedir la validación en iPhone.
 - Fase 4: iniciar rama independiente tras integrar Fase 3. No desplegar Worker; antes de cualquier despliegue backend se exige comprobar paridad exacta del código desplegado en Cloudflare con `worker.js` y validar recuperación/rollback.
+
+### 2026-12-01 — Fase 3 integrada y publicada
+- PR #3 integrado mediante squash en `main`: commit `333dd9597d7deb728376bb06270475f8e81335a4`.
+- CI final del head del PR #3 #46649454909: correcto. 10/10 pruebas unitarias; Playwright 14/14 sin reintentos (Chromium 9/9, WebKit 5/5); sintaxis, ESLint, checker PWA bloqueante, escaneo heurístico y generación/subida de preview correctos.
+- GitHub Pages deployment #46649747699 completado con éxito para el commit de integración. No se ha verificado por HTTP desde este entorno el contenido servido; el estado del deployment de GitHub es exitoso.
+- El versionado PWA usa `site.github.build_revision` en HTML y Service Worker; no requiere incrementar un contador. El artefacto de preview aislado está disponible temporalmente en el run #46649454909, expiración estimada 8 diciembre 2026.
+- La PWA instalada no debe eliminarse ni reinstalarse. Pendiente que el usuario valide la actualización en el iPhone existente siguiendo `docs/testing.md`.
+- No se tocó Worker, Cloudflare, D1, secretos, permisos ni integraciones externas.
+
+### 2026-12-01 — Fase 4 iniciada en rama independiente
+- Rama `security/phase-4-worker-audit`, creada desde el commit integrado de Fase 3 `333dd9597d7deb728376bb06270475f8e81335a4`.
+- Auditoría estática inicial documentada en `docs/security-audit-phase4.md`. Prioridades: OAuth state no aleatorio/de un solo uso; endpoint legado `/refresh` sin autenticación; proxy Strava general sin allowlist; webhook sin comprobar la propiedad de la actividad; ausencia de rate limiting común; revisar interpolaciones HTML/CSP.
+- Detectado además un retorno temprano en `v4ProcessEvent` que hace inalcanzable el manejo interno de eventos delete; el receptor actual los deriva a revisión manual.
+- Se añade harness Node para probar rutas del Worker con `fetch` simulado y sin llamadas externas, más casos TODO que representan riesgos aún no remediados. No se cambia `worker.js` para evitar alterar sincronización hasta confirmar qué código está desplegado.
+- No hay conector Cloudflare en este entorno. La comparación del SHA del Worker desplegado con el archivo del repo y la validación del rollback quedan como bloqueos previos a cualquier cambio/despliegue backend.
