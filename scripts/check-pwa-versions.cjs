@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const html = fs.readFileSync('index.html', 'utf8');
 const app = fs.readFileSync('app.js', 'utf8');
 const sw = fs.readFileSync('sw.js', 'utf8');
+const swCode = sw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 const errors = [];
 
 const resources = [
@@ -29,17 +30,25 @@ for (const src of resources) {
   }
 }
 
-if (!/const CACHE_NAME = CACHE_PREFIX \+ CACHE_VERSION/.test(sw)) {
+const required = [
+  './', './index.html', './style.css', './core.js', './app.js', './sync.js',
+  './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'
+];
+for (const file of required) {
+  if (!cached.includes(file)) errors.push(file + ': recurso esencial ausente del precache');
+}
+
+if (!/const CACHE_NAME = CACHE_PREFIX \+ CACHE_VERSION/.test(swCode)) {
   errors.push('El nombre del cache debe derivarse de CACHE_PREFIX + CACHE_VERSION');
 }
 if (!/register\s*\(\s*['"]sw\.js['"]\s*,\s*\{\s*updateViaCache:\s*['"]none['"]\s*\}\s*\)/.test(app)) {
   errors.push('El registro del Service Worker debe usar updateViaCache: none');
 }
-if (/localStorage|indexedDB|caches\.delete\(.*(?!CACHE_PREFIX)/i.test(sw)) {
-  errors.push('El Service Worker no debe modificar almacenamiento de datos del usuario ni borrar caches ajenos');
+if (/\b(localStorage|indexedDB)\b/i.test(swCode)) {
+  errors.push('El Service Worker no debe leer, borrar ni modificar el almacenamiento de datos del usuario');
 }
-if (!/name\.startsWith\(CACHE_PREFIX\)/.test(sw)) {
-  errors.push('La limpieza de caches debe limitarse al prefijo de Running Coach');
+if (!/filter\(name => name\.startsWith\(CACHE_PREFIX\) && name !== CACHE_NAME\)/.test(swCode)) {
+  errors.push('La limpieza de caches debe limitarse a versiones anteriores de Running Coach');
 }
 
 if (errors.length) {
