@@ -92,11 +92,7 @@ def audit_worker(account_id, token, script_name, main_source, candidate_source):
         else "idéntico" if remote_source == candidate_source else "DIFERENTE"
     )
 
-    script_meta = api_json(account_id, token, "scripts")
-    metadata = next(
-        (item for item in as_list(script_meta) if item.get("id") == script_name),
-        {},
-    )
+    # Query only the two pre-approved script names. Never enumerate the account's Workers.
     settings = api_json(account_id, token, f"scripts/{script_name}/settings") or {}
     deployments = api_json(account_id, token, f"scripts/{script_name}/deployments")
     versions = api_json(account_id, token, f"scripts/{script_name}/versions?per_page=5")
@@ -138,9 +134,9 @@ def audit_worker(account_id, token, script_name, main_source, candidate_source):
             "versions": active_versions,
         },
         "versiones_recientes": version_summary,
-        "compatibility_date": metadata.get("compatibility_date"),
-        "compatibility_flags": metadata.get("compatibility_flags") or [],
-        "usage_model": metadata.get("usage_model"),
+        "compatibility_date": settings.get("compatibility_date"),
+        "compatibility_flags": settings.get("compatibility_flags") or [],
+        "usage_model": settings.get("usage_model"),
         "bindings_solo_nombre_y_tipo": bindings,
     }
 
@@ -159,26 +155,24 @@ def main():
     if actual_pr4 != PR4_REVIEWED_SHA:
         raise AuditError("El commit de PR #4 no coincide con la revisión fijada; auditoría cancelada.")
 
-    scripts = api_json(account_id, token, "scripts")
-    available_names = {
-        item.get("id") for item in as_list(scripts) if isinstance(item, dict)
-    }
-    found_targets = [name for name in TARGETS if name in available_names]
-    if not found_targets:
-        raise AuditError("No se encontró ninguno de los Workers esperados. No se mostrarán otros nombres.")
-
     main_source = git_file("origin/main", "worker.js")
     candidate_source = git_file(PR4_REVIEWED_SHA, "worker.js")
     results = []
-    for name in found_targets:
-        has_repo_source = TARGETS[name] is not None
-        results.append(audit_worker(
-            account_id,
-            token,
-            name,
-            main_source if has_repo_source else None,
-            candidate_source if has_repo_source else None,
-        ))
+    for name, local_path in TARGETS.items():
+        has_repo_source = local_path is not None
+        try:
+            results.append(audit_worker(
+                account_id,
+                token,
+                name,
+                main_source if has_repo_source else None,
+                candidate_source if has_repo_source else None,
+            ))
+        except AuditError as exc:
+            if "HTTP 404" in str(exc):
+                results.append({"worker": name, "resultado": "no encontrado o no autorizado"})
+                continue
+            raise
 
     report = {
         "resultado": "completado",
