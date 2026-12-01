@@ -8,7 +8,7 @@ const { Request, Response, Headers, URLSearchParams, TextEncoder, TextDecoder, b
 // ningún test tiene salida de red ni bindings reales de Cloudflare.
 function loadWorker(fetchMock) {
   const source = fs.readFileSync(path.join(__dirname, '../../worker.js'), 'utf8')
-    .replace(/^export default\s*\{/, 'return {');
+    .replace(/export default\s*\{/, 'return {');
   const factory = new Function(
     'fetch', 'crypto', 'URL', 'URLSearchParams', 'Request', 'Response', 'Headers',
     'TextEncoder', 'TextDecoder', 'btoa', 'atob', 'console',
