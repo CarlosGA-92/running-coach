@@ -178,6 +178,23 @@ test('refresh rechaza origen cruzado y token malformado antes de contactar con S
   });
 });
 
+test('limita el tamaño real del body aunque no exista Content-Length', async () => {
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('x'.repeat(5000)));
+      controller.close();
+    }
+  });
+  const response = await call('/refresh', {
+    method: 'POST',
+    headers: { Origin: APP_ORIGIN, 'Content-Type': 'application/json' },
+    body: stream,
+    duplex: 'half'
+  });
+  assert.equal(response.status, 413);
+  assert.match((await response.json()).error, /demasiado grande/);
+});
+
 test('refresh válido conserva el contrato de tokens y devuelve no-store', async () => {
   await withFetch(async url => {
     assert.equal(String(url), 'https://www.strava.com/oauth/token');
