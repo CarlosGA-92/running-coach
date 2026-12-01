@@ -82,7 +82,7 @@ La autorización para una fase no implica autorización para ninguna de estas ac
 - Mantén `docs/project-roadmap.md` como fuente de continuidad del proyecto.
 
 ## Reglas específicas de la PWA
-- La versión de caché se define en un único punto (`CACHE_VERSION` en `sw.js`). Los recursos del HTML no deben duplicar versiones en query strings.
+- El versionado de recursos HTML y caché del Service Worker deriva de `site.github.build_revision`; los recursos locales del HTML usan `?v={{ site.github.build_revision }}` y `CACHE_VERSION` usa el mismo valor. No escribir SHA ni contadores manuales.
 - `CACHE_VERSION` debe derivarse automáticamente de `site.github.build_revision` en Jekyll; no mantener contadores manuales. Cada commit publicado crea una clave de caché nueva y fuerza una instalación completa y atómica.
 - El Service Worker solo administra caches con el prefijo propio de Running Coach. Nunca borres caches ajenos.
 - La activación/actualización del Service Worker no debe leer, borrar, migrar ni sobrescribir `localStorage` o IndexedDB. El estado deportivo local debe sobrevivir a cualquier actualización de recursos.
