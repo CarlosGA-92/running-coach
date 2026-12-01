@@ -105,7 +105,7 @@ test('PWA instala Service Worker, funciona offline y recupera conexión', async 
 
   await context.setOffline(false);
   await expect.poll(() => page.evaluate(async () => {
-    try { return await (await fetch('/__test__/health')).text(); } catch (_) { return ''; }
+    try { return await (await fetch('/__test__/health')).text(); } catch { return ''; }
   })).toBe('online');
 });
 
