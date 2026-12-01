@@ -40,8 +40,9 @@ test('la aplicación y navegación principal caben en viewport móvil', async ({
 });
 
 test('arranque limpio sin datos reales ni servicios externos', async ({ page }) => {
-  await page.addInitScript(() => localStorage.clear());
   await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
   await expect(page.locator('#app nav')).toBeVisible();
   await expect(page.locator('#app nav button')).toHaveCount(5);
   await expect(page.locator('#app')).not.toContainText(/undefined|null/);

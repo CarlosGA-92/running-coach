@@ -2,12 +2,15 @@ const fs = require('node:fs');
 
 const html = fs.readFileSync('index.html', 'utf8');
 const sw = fs.readFileSync('sw.js', 'utf8');
-const scripts = [...html.matchAll(/<script[^>]+src=["']([^"']+)["']/gi)].map(m => m[1]);
+const resources = [
+  ...[...html.matchAll(/<script[^>]+src=["']([^"']+)["']/gi)].map(m => m[1]),
+  ...[...html.matchAll(/<link[^>]+rel=["']stylesheet["'][^>]+href=["']([^"']+)["']/gi)].map(m => m[1])
+];
 const cached = [...sw.matchAll(/['"]\.\/(?:\.\/)?([^'"]+)['"]/g)].map(m => m[1]);
 const cacheFiles = cached.filter(p => /\.(?:js|css)(?:\?|$)/i.test(p));
 const errors = [];
 
-for (const src of scripts) {
+for (const src of resources) {
   const name = src.split('/').pop();
   const entry = cacheFiles.find(p => p.split('?')[0] === name);
   if (!entry) {
