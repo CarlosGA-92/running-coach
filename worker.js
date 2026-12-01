@@ -808,7 +808,7 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
       const state = await verifyOAuthState(env, url.searchParams.get('state') || '', cookieNonce);
       if (!state) return json({ error: 'Estado OAuth inválido, no vinculado a este navegador o caducado. Inicia de nuevo la autorización.' }, 400);
       const code = url.searchParams.get('code');
-      if (code && (code.length > 512 || !/^[A-Za-z0-9._~-]+$/.test(code))) return json({ error: 'Código OAuth no válido.' }, 400, { 'Set-Cookie': clearOAuthCookie });
+      if (code && (code.length > 512 || !code.trim() || /[\u0000-\u001F\u007F]/.test(code))) return json({ error: 'Código OAuth no válido.' }, 400, { 'Set-Cookie': clearOAuthCookie });
       if (!code) {
         if (state.manual) {
           return new Response('Autorización cancelada. Puedes cerrar esta pestaña.', {
