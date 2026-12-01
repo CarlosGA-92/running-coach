@@ -128,7 +128,8 @@ test('actualizar Service Worker conserva datos de usuario y solo renueva sus cac
 
   await page.evaluate(async () => {
     await caches.open('rca-v90');
-    await caches.open('unrelated-app-cache');
+    const unrelated = await caches.open('unrelated-app-cache');
+    await unrelated.put('/other-app-resource', new Response('keep-this-cache'));
   });
   const before = await page.evaluate(() => caches.keys());
   expect(before).toContain('rca-static-' + 'a'.repeat(40));
@@ -145,6 +146,11 @@ test('actualizar Service Worker conserva datos de usuario y solo renueva sus cac
   const remainingCaches = await page.evaluate(() => caches.keys());
   expect(remainingCaches).not.toContain('rca-v90');
   expect(remainingCaches).toContain('unrelated-app-cache');
+  const unrelatedValue = await page.evaluate(async () => {
+    const cache = await caches.open('unrelated-app-cache');
+    return (await cache.match('/other-app-resource')).text();
+  });
+  expect(unrelatedValue).toBe('keep-this-cache');
 
   await page.reload();
   await expect(page.locator('#app nav')).toBeVisible();
