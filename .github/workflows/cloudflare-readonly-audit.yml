@@ -1,0 +1,47 @@
+name: Cloudflare read-only audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-readonly-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Inspect deployed Workers without changing Cloudflare
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/security/cloudflare-readonly-audit'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: cloudflare-readonly-audit
+    steps:
+      - name: Checkout reviewed audit branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Verify the reviewed PR #4 comparison revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin pull/4/head:refs/remotes/origin/pr-4
+          test "$(git rev-parse refs/remotes/origin/pr-4)" = "3df427a1d6010b17ea0f0ea8851d69613256a640"
+
+      - name: Run read-only Cloudflare audit
+        shell: bash
+        env:
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 scripts/cloudflare_readonly_audit.py
+
+      - name: Remove temporary Git credentials
+        if: always()
+        shell: bash
+        run: |
+          git config --local --unset-all http.https://github.com/.extraheader || true
