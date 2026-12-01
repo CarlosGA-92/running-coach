@@ -22,4 +22,4 @@ exclude:
   - wrangler.json
   - wrangler.jsonc
   - "*.log"
-  - "*.sql
+  - "*.sql"
