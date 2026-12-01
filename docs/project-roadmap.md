@@ -135,3 +135,13 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - Preview aislado de 10 archivos generado con SHA `23a49411974f5ef1b071b3b89b495fc9b3dc66e1`; artefacto disponible siete días. No se publicó ni modificó Pages/Worker.
 - PR #3 queda listo para integración autorizada. Tras merge, comprobar build/deploy de GitHub Pages y contenido servido de `index.html`/`sw.js` antes de pedir la validación en iPhone.
 - Fase 4: iniciar rama independiente tras integrar Fase 3. No desplegar Worker; antes de cualquier despliegue backend se exige comprobar paridad exacta del código desplegado en Cloudflare con `worker.js` y validar recuperación/rollback.
+
+### 2026-12-01 — Preparación de auditoría Cloudflare read-only
+- Rama independiente: security/cloudflare-readonly-audit. No integra PR #4 ni modifica main.
+- Preparados workflow manual (workflow_dispatch, sin pull_request/push/schedule), entorno protegido cloudflare-readonly-audit, permiso GitHub contents:read y runner efímero.
+- El job solo se ejecuta desde la rama de auditoría y fija la revisión de PR #4 que compara. No concede token a workflows de PR.
+- Script Python consulta Workers conocidos, código remoto, deployments/versions, compatibility date/flags y nombres/tipos de bindings. El código remoto solo se mantiene en memoria para SHA-256 y comparación; no se guarda en archivos, artefactos ni logs.
+- El resumen público omite código, IDs de recursos, valores de variables, secretos, D1 y datos deportivos.
+- Token Cloudflare pendiente: Account / Workers Scripts / Read, limitado a la cuenta. Se almacenará manualmente como secreto del entorno; Account ID como variable del entorno.
+- Entorno GitHub y secret aún no creados. No se ha conectado con Cloudflare, no se han consultado datos de producción, no se han cambiado permisos ni se ha ejecutado el workflow.
+- PR de preparación pendiente de revisión; no integrar hasta revisar la protección y la lógica del workflow.
