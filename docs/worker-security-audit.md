@@ -45,9 +45,9 @@ El mapa local por isolate solo frena ráfagas dentro de esa instancia. Para una 
 
 - [x] Revisión estática inicial de Worker, OAuth, endpoints, logs y sinks HTML.
 - [x] Implementar correcciones en la rama independiente.
-- [x] Añadir pruebas de Worker con fetch/DB/AI simulados (pendiente resultado de CI).
-- [x] Añadir CSP propuesta a index.html en la rama y prueba Playwright de compatibilidad (pendiente resultado de CI).
-- [ ] Antes de cualquier despliegue: verificar paridad con el Worker desplegado y ejecutar el procedimiento de recuperación.
+- [x] Añadir pruebas de Worker con fetch/DB/AI simulados; CI final #46656627427: 19/19 correctas.
+- [x] Añadir CSP propuesta a index.html en la rama y prueba Playwright de compatibilidad; CI final 18/18 E2E (Chromium 11/11, WebKit 7/7).
+- [ ] Antes de cualquier despliegue: habilitar acceso Cloudflare de solo lectura, verificar paridad con cada Worker desplegado y ejecutar el procedimiento de backup/recuperación.
 
 Fuentes de diseño: [Cloudflare Workers Rate Limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) y [Workers Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/).
 
@@ -63,3 +63,24 @@ Fuentes de diseño: [Cloudflare Workers Rate Limiting](https://developers.cloudf
 - 19 pruebas de Worker con fetch/DB/AI simulados: OAuth y cookie, refresh, proxy Strava, lectura y guardado de estado multidispositivo, biblioteca de rutas, Coach IA, publicación Intervals, rate limit, webhook y CORS. CI #46656067481: 19/19 correctas; Playwright 18/18 (Chromium 11, WebKit 7).
 - Sin cambios de esquema D1, secretos, bindings, rutas, permisos ni despliegue.
 
+
+## Compatibilidad del frontend publicado
+
+Revisión estática realizada contra el frontend de `main` (publicado en Pages) y los dos archivos `worker.js` disponibles en GitHub (`main` y rama Fase 4):
+
+| Contrato consumido por el frontend | Worker main | Worker Fase 4 | Observación |
+|---|---|---|---|
+| `/auth`, `/callback` | Presente | Presente | El candidato mantiene retorno `manual` o same-origin y el paquete `strava=` esperado; añade state ligado a cookie. |
+| `/refresh` POST con `refresh_token` | Presente | Presente | El candidato añade validación estricta de Origin/body y rate limit. El navegador envía Origin en la petición cross-origin. |
+| `/api/athlete`, `/api/athlete/activities`, `/api/activities/{id}`, `/api/activities/{id}/streams` | Presente | Presente | Allowlist explícita del candidato; valida atleta y propiedad del detalle. |
+| `/background/*` | Presente | Presente | Se mantienen enable/disable/status/retry/refresh usados por V4. |
+| `/state`, `/routes`, `/routes/link`, `/intervals/workout`, `/intervals/delete`, `/coach` | Presente | Presente | Se mantienen métodos/rutas de aplicación; pruebas simuladas cubren contratos principales. |
+
+Resultado: no se detecta incompatibilidad de rutas entre el frontend publicado y el Worker candidato al comparar los fuentes de GitHub. Esto no es una prueba de integración en vivo. El script activo de Cloudflare sigue sin estar disponible para comparar; no se puede certificar compatibilidad con el Worker que atiende producción hasta obtenerlo en modo solo lectura.
+
+## Estado CI actual
+
+- Run #46656627427 sobre el head exacto del PR #4 `eca60d3c8aa35f358a9abebebd097e187834d103`: éxito.
+- 10/10 unitarias; 19/19 pruebas Worker simuladas; 18/18 Playwright (Chromium 11/11, WebKit 7/7); sintaxis, ESLint, checker PWA y escaneo heurístico correctos.
+- Preview estático aislado: artefacto `15491943953`; reporte Playwright: `15492497274`.
+- No se ha probado ningún servicio real ni se ha desplegado el Worker.
