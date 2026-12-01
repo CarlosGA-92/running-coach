@@ -18,7 +18,7 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 |---|---|---|
 | Auditoría inicial | Completada | Inspección estática de arquitectura, cliente, Worker, PWA, D1 inferida, GitHub y Pages. |
 | Fase 1 — documentación y gobierno | Integrada | PR #1 integrado mediante squash en `main` (commit `c3c6578`). Documentación y reglas de gobierno publicadas. |
-| Fase 2 — base de calidad | PR abierto · CI verde | Rama `test/phase-2-quality-automation`, PR #2 abierto. Último workflow #46638334783 completado con éxito: sintaxis, ESLint, 10/10 unit tests, escaneo heurístico y 3/3 pruebas Playwright. |
+| Fase 2 — base de calidad | Lista para integrar | PR #2 abierto; `package-lock.json` auténtico (lockfile v3, 91 paquetes), `npm ci`, Jekyll y allowlist de Pages verificados en Actions. CI final en curso. |
 | Fase 3 — protección PWA y pruebas | Pendiente | Corregir desajuste de caché y añadir pruebas de instalación/actualización/offline, baselines visuales y más flujos E2E. No cambiar lógica deportiva. |
 | Fase 4 — seguridad del Worker | Pendiente | Revisar OAuth, refresh, rate limiting, XSS, CSP, webhooks y privacidad GPS; cambios incrementales y pruebas. |
 | Fase 5 — D1 y migraciones | Pendiente | Obtener esquema real en solo lectura, definir baseline y migraciones locales/staging; producción solo con aprobación explícita. |
@@ -32,7 +32,7 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 4. GitHub Actions solo para PR, con `contents: read`, sin secretos, sin SQL y sin despliegues.
 5. Escaneo heurístico del historial completo alcanzable en checkout; nunca imprimir valores detectados.
 6. Comprobación PWA informativa durante la fase 2: detecta desajustes pero no modifica archivos ni hace fallar CI por el problema conocido.
-7. No se incluye package-lock porque no ha sido posible generarlo y validarlo con npm en el entorno de herramientas; CI usa versión exacta fijada en package.json y npm install. Añadir lockfile reproducible en una fase de entorno local/CI si se puede generar y comprobar.
+7. `package-lock.json` generado por `npm install --package-lock-only` en GitHub Actions (Node 22), recuperado del artefacto temporal e incorporado al repositorio. CI usa `npm ci --ignore-scripts --no-audit --no-fund`.
 8. No se dispone de ejecución de navegador/Node local desde el conector GitHub; los resultados reales de ejecución deben proceder de GitHub Actions.
 9. Producción, Cloudflare y D1 permanecen fuera del alcance.
 
@@ -45,8 +45,8 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 
 ## Tareas futuras prioritarias
 - [x] Obtener resultados de GitHub Actions del PR #2: workflow verde, 10/10 unitarias y 3/3 Playwright.
-- [ ] Documentar errores funcionales existentes sin modificar lógica deportiva.
-- [ ] Generar y validar package-lock si el entorno CI permite hacerlo de forma reproducible.
+- [x] Añadir `_config.yml` con exclusiones Jekyll explícitas y validar `_site` en GitHub Actions.
+- [x] Generar `package-lock.json` auténtico en GitHub Actions y validar `npm ci`.
 - [ ] Resolver en Fase 3 el versionado de recursos PWA, instalación/actualización/offline y snapshots visuales.
 - [ ] Ampliar E2E a edición de sesión, registro de actividad, evaluación, peso y export/import con fixtures sintéticos.
 - [ ] Revisar endpoints sensibles del Worker y los puntos de inserción HTML.
@@ -75,3 +75,13 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 3. Comprueba el estado del PR y los workflows antes de editar.
 4. Retoma la primera tarea pendiente, sin repetir fases completadas ni asumir que producción ha cambiado.
 5. Pide aprobación solo para las acciones reservadas.
+
+
+### 2026-12-01 — Bloqueos de Fase 2 resueltos mediante GitHub Actions
+- `package-lock.json` generado con `npm install --package-lock-only` en runner GitHub Actions con Node.js 22; lockfileVersion 3, 91 entradas de paquetes. Artefacto temporal `phase2-package-lock` subido correctamente (run #46640667075) y contenido recuperado desde logs para incorporarlo mediante GitHub API. No se concedió `contents: write` al workflow.
+- `.github/workflows/quality.yml` cambiado a `npm ci --ignore-scripts --no-audit --no-fund`.
+- `_config.yml` creado para excluir tests, scripts, docs, dependencias, package files, configuraciones de test, documentación interna, worker.js, migraciones y configuración backend. El frontend no carga `worker.js` como recurso local; las llamadas al backend usan la URL remota configurable.
+- Compilación Jekyll real correcta en runner Ubuntu; la comprobación allowlist confirmó que `_site` contiene únicamente `index.html`, `style.css`, `core.js`, `app.js`, `sync.js`, `sw.js`, `manifest.webmanifest` e iconos 180/192/512. No se publicaron archivos técnicos.
+- Workflow temporal `.github/workflows/temporary-lock-and-jekyll.yml` eliminado después de las comprobaciones.
+- Run Jekyll: #46640667075 completado con éxito. CI con npm ci: #46640673071; sintaxis, ESLint, unit tests, checker PWA y escaneo heurístico ya pasaron; Chromium/E2E todavía en ejecución al actualizar este registro.
+- No se tocaron archivos funcionales de la aplicación ni se realizaron conexiones a Strava, Cloudflare o D1.
