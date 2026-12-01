@@ -19,8 +19,9 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 | Auditoría inicial | Completada | Inspección estática de arquitectura, cliente, Worker, PWA, D1 inferida, GitHub y Pages. |
 | Fase 1 — documentación y gobierno | Integrada | PR #1 integrado mediante squash en `main` (commit `c3c6578`). Documentación y reglas de gobierno publicadas. |
 | Fase 2 — base de calidad | Integrada | PR #2 integrado mediante squash en commit `07aa9d8`. `npm ci`, 10/10 unitarias, 3/3 E2E, Jekyll y allowlist de Pages verificados. Pages deployment #46641164881 completado con éxito. |
-| Fase 3 — protección PWA y pruebas | Integrada en main | Commit `333dd9597d7deb728376bb06270475f8e81335a4`; CI final documentado: 10/10 unitarias y 14/14 Playwright (Chromium 9/9, WebKit 5/5). Verificación live de Pages aún no confirmada; iPhone pendiente. |
-| Fase 4 — seguridad del Worker | Implementación en rama; CI pendiente | `security/phase-4-worker-hardening`; PR #4 abierto en borrador, con correcciones, CSP y 19 pruebas simuladas. CI #46654768321 en ejecución; no integrado. | No desplegar Worker, cambiar Cloudflare/D1, secretos, bindings ni permisos. |
+| Fase 3 — protección PWA y pruebas | Integrada y publicada | PR #3 integrado en `333dd9597d7deb728376bb06270475f8e81335a4`. Pages build + deploy #46649747699 completado con éxito para ese SHA. CI 10/10 unitarias y 14/14 Playwright (Chromium 9/9, WebKit 5/5). iPhone físico pendiente. |
+| Fase 4 — seguridad del Worker | Implementación y CI completados; revisión pendiente | `security/phase-4-worker-hardening`; PR #4 abierto en borrador, head `eca60d3c8aa35f358a9abebebd097e187834d103`. CI #46656627427 verde: 10 unitarias, 19 Worker simuladas, 18 Playwright (Chromium 11, WebKit 7), checker PWA y secret scan. No integrado. |
+| Acceso Cloudflare / paridad de producción | Bloqueo previo a cualquier cambio backend | No hay conexión Cloudflare de solo lectura disponible en este entorno. Código desplegado no verificado; preparar acceso mínimo Workers Scripts Read, comparación SHA-256 y recuperación antes de cambios. |
 | Fase 5 — D1 y migraciones | Pendiente | Obtener esquema real en solo lectura, definir baseline y migraciones locales/staging; producción solo con aprobación explícita. |
 | Fase 6 — despliegue controlado | Pendiente | Pipeline Pages/Worker con staging y aprobación manual para producción; sin despliegue automático no aprobado. |
 | Fase 7 — operación y recuperación | Pendiente | Verificar backups/Time Travel, documentar recuperación y health/version endpoint. Cualquier coste requiere aprobación. |
@@ -40,8 +41,9 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - El desajuste histórico de versiones `v91`/`v90` quedó superado: `sw.js` usa la revisión Git de Pages como versión automática de caché y `updateViaCache: none` fuerza la comprobación de script.
 - El service worker anterior usaba network-first genérico y borraba todas las caches del origen; sustituido en Fase 3 por precache versionado, fallback offline y limpieza acotada.
 - El esquema D1 documentado sigue siendo inferido del SQL del Worker, no un esquema verificado.
-- No se pudo comparar el Worker de producción con el código del repositorio.
-- Riesgos pendientes de seguridad: refresh endpoint, XSS/interpolaciones, CSP/headers, rate limiting y nonce OAuth.
+- No se ha podido comparar el Worker de producción con el código del repositorio: la conexión Cloudflare aún no está disponible. No asumir que worker.js de main sea el script desplegado.
+- Fase 4 ha preparado correcciones y pruebas simuladas para refresh, OAuth/state, XSS, CSP, autorización, límites de petición, rate limiting y V4. Su CI está verde; la integración real con servicios no se ha probado.
+- La compatibilidad estática del frontend de Pages con el contrato del Worker de main y el candidato de Fase 4 está revisada; no equivale a verificar el Worker activo de Cloudflare.
 
 ## Tareas futuras prioritarias
 - [x] Obtener resultados de GitHub Actions del PR #2: workflow verde, 10/10 unitarias y 3/3 Playwright.
@@ -183,3 +185,13 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - WebKit cubre navegación, CSP/XSS, viewport, arranque limpio, peso y registro manual. Las pruebas específicas de Service Worker/offline y las capturas visuales siguen ejecutándose en Chromium; la validación física en Safari/iPhone continúa pendiente.
 - PR #4 no se ha fusionado; no se ha desplegado ningún Worker ni modificado Cloudflare/D1.
 
+
+### 2026-12-01 — Confirmación de publicación Fase 3 y cierre de CI Fase 4
+- GitHub Pages publicó correctamente el commit de Fase 3 `333dd9597d7deb728376bb06270475f8e81335a4`: run #46649747699, build Jekyll y deploy ambos completados con éxito. La PWA existente puede actualizarse sin desinstalarla.
+- PR #4 permanece abierto en borrador, sin integrar: https://github.com/CarlosGA-92/running-coach/pull/4. Head actual `eca60d3c8aa35f358a9abebebd097e187834d103`, mergeable según GitHub.
+- CI del head exacto #46656627427: sintaxis, ESLint, 10/10 unitarias, 19/19 Worker simuladas, checker PWA, escaneo heurístico y Playwright 18/18 (Chromium 11/11; WebKit 7/7). Preview estático aislado y reporte Playwright subidos como artefactos.
+- Preview: https://github.com/CarlosGA-92/running-coach/actions/runs/46656627427/artifacts/15491943953. Reporte: https://github.com/CarlosGA-92/running-coach/actions/runs/46656627427/artifacts/15492497274. Ambos artefactos expiran el 8 de diciembre de 2026.
+- Compatibilidad estática: el frontend publicado utiliza `/auth`, `/callback`, `/refresh`, `/api/*`, `/background/*`, `/state`, `/routes`, `/routes/link`, `/intervals/workout`, `/intervals/delete` y `/coach`. Los mismos grupos de rutas existen en `worker.js` de `main` y en el candidato Fase 4. La allowlist del proxy candidato cubre perfil, lista, detalle y streams; OAuth devuelve el paquete de tokens esperado por el frontend y `/refresh` conserva `refresh_token` como contrato.
+- Límite importante: no hay acceso de solo lectura a Cloudflare en este entorno. No se ha verificado el contenido real del Worker activo ni sus bindings/configuración. Por tanto, la compatibilidad con el Worker actual de producción no puede certificarse todavía. Tampoco se ha probado el candidato contra Strava, Intervals.icu, Coach IA ni D1 reales.
+- Antes de poner PR #4 listo para revisión final/integración backend: establecer conexión Cloudflare estrictamente de solo lectura, obtener script exacto de cada Worker, comparar SHA-256 y reconciliar divergencias; revisar nombres de bindings/configuración sin exponer valores; validar plan de rollback y backup. No usar integraciones de administración amplia para esta tarea.
+- No se ha desplegado ningún Worker, modificado D1, secretos, bindings, rutas ni permisos. No se ha aplicado CSP en Pages.
