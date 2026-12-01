@@ -52,8 +52,10 @@ test('payload HTML sintético en el estado no crea elementos ejecutables', async
     const goal = window.RCA.defaultGoal();
     goal.title = value;
     const plan = window.RCA.generatePlan(profile, goal, new Set(), { date: window.RCA.today(), hour: 0 });
+    const workout = plan.workouts[0] || { id: 'synthetic-workout', date: window.RCA.today(), status: 'planned', kind: 'rodajeSuave', title: '', objective: '', blocks: [] };
+    workout.id = value; workout.date = window.RCA.today(); workout.status = 'planned'; workout.title = value; workout.objective = value;
     const state = {
-      v: 1, profile, goal, goals: [goal], weights: [], workouts: plan.workouts,
+      v: 1, profile, goal, goals: [goal], weights: [], workouts: [workout],
       extras: plan.extras, unavailable: [], runs: [], chat: [], notes: [value],
       strava: { worker: '', tokens: null, lastSync: null, lastAutoAttempt: null },
       weeklyDecisions: {}, intervals: { sent: {} }, savedAt: null
@@ -63,6 +65,7 @@ test('payload HTML sintético en el estado no crea elementos ejecutables', async
   }, payload);
   await page.reload();
   await expect(page.locator('#app nav')).toBeVisible();
+  await expect(page.locator('#app')).toContainText(payload);
   await expect(page.locator('#app img[src="x"]')).toHaveCount(0);
   expect(await page.evaluate(() => globalThis.__rcaXss)).toBeUndefined();
 });
