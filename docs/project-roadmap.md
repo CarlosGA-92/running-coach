@@ -185,10 +185,10 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 
 ### 2026-12-01 — Segunda auditoría Cloudflare: comparación de representaciones
 - Workflow manual #46703175867 completado con éxito tras aprobación del entorno `cloudflare-readonly-audit`. Commit auditado: `e18f4bbad56ddc72650322bdd568d2afbc5834d2`. Alcance de solo lectura; sin consultas a D1/KV, valores de secretos o persistencia del código remoto.
-- `cool-base-171a`: deployment activo `3e6e5ef5-c60f-4020-a8bd-bc364fe98e34`, versión 18 (100%), origen `quick_editor`, creado 2026-11-30. Version ID activo `0536f9fb-2735-498d-87c1-64a17375d77c`.
+- `cool-base-171a`: deployment activo en versión 18 (100%), origen `quick_editor`, creado 2026-11-30. El identificador de deployment y el Version ID se mantienen fuera del repositorio público.
 - El endpoint `content/v2` devolvió 48.091 bytes y la descarga original 48.024 bytes. Sus hashes son distintos; también difieren después de normalizar CRLF/CR a LF. Ninguna representación coincide byte a byte con `main/worker.js` ni con el `worker.js` fijado de PR #4, ni coincide con este último tras normalización.
 - Conclusión limitada: la divergencia no se explica únicamente por finales de línea. No se puede clasificar todavía como cambio funcional, empaquetado o serialización sin inspección privada del contenido. No declarar equivalencia ni desplegar ninguna versión.
-- `running-coach-mcp`: deployment activo `ba65fed4-1223-4e6d-8e54-cc99f70645a1`, versión 6 (100%), origen `wrangler`, creado 2026-11-25. Version ID activo `1c8fc2ab-8a4c-41c6-aaa1-6b274192b217`.
+- `running-coach-mcp`: deployment activo en versión 6 (100%), origen `wrangler`, creado 2026-11-25. El identificador de deployment y el Version ID se mantienen fuera del repositorio público.
 - El MCP devuelve 4.761.259 bytes en `content/v2` y 4.761.193 bytes en la descarga original. Los hashes también difieren tras normalización. No existe contraparte local en `main` ni en PR #4; la fuente original del MCP sigue sin localizarse.
 - Los dos Workers conservan compatibility dates, flags y bindings documentados en el informe entregado por el usuario. Solo se conservaron nombres y tipos; no se leyeron valores.
 - No se guardó ni publicó código de producción, no se creó backup y no se cambió Cloudflare. Los identificadores y hashes completos permanecen en el resumen privado de Actions/conversación, no se replican en la documentación pública.
