@@ -136,11 +136,16 @@ test('actualizar Service Worker conserva datos de usuario y solo renueva sus cac
   expect(before).toContain('rca-v90');
 
   // Un asset viejo en caché no debe mezclarse con el HTML de un despliegue nuevo.
-  const servedAsset = await page.evaluate(async () => {
+  const appUrl = await page.evaluate(() => document.querySelector('script[src*="app.js"]').src);
+  const initialFingerprint = await page.evaluate(() =>
+    new URL(document.querySelector('script[src*="app.js"]').src).searchParams.get('v'));
+  expect(initialFingerprint).toBe('a'.repeat(40));
+
+  const servedAsset = await page.evaluate(async assetUrl => {
     const cache = await caches.open('rca-static-' + 'a'.repeat(40));
-    await cache.put('http://127.0.0.1:4173/app.js', new Response('stale-cache'));
-    return (await fetch('./app.js')).text();
-  });
+    await cache.put(assetUrl, new Response('stale-cache'));
+    return (await fetch(assetUrl)).text();
+  }, appUrl);
   expect(servedAsset).toContain('Running Coach AI');
   expect(servedAsset).not.toContain('stale-cache');
 
@@ -165,6 +170,9 @@ test('actualizar Service Worker conserva datos de usuario y solo renueva sus cac
   await expect(page.locator('#app nav')).toBeVisible();
   const state = await page.evaluate(() => JSON.parse(localStorage.getItem('rca_state_v1')));
   const storedMarker = await page.evaluate(() => localStorage.getItem('rca_pwa_test_marker'));
+  const updatedFingerprint = await page.evaluate(() =>
+    new URL(document.querySelector('script[src*="app.js"]').src).searchParams.get('v'));
+  expect(updatedFingerprint).toBe('b'.repeat(40));
   expect(storedMarker).toBe(marker);
   expect(state.weights.some(w => w.kg === 71.2)).toBeTruthy();
 });
