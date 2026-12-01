@@ -20,12 +20,12 @@ El workflow:
 | cool-base-171a | worker.js en main y en el commit revisado de PR #4 |
 | running-coach-mcp | Sin archivo fuente independiente localizado en el repositorio; se informa versión/hash y metadatos, sin afirmar equivalencia |
 
-Si los nombres reales de Cloudflare son distintos, el workflow se detendrá sin enumerar el resto de Workers de la cuenta. Cualquier ajuste de la lista requiere revisión del código.
+El script consulta directamente solo esos dos nombres; no enumera el inventario de Workers de la cuenta. Un 404 se registra como "no encontrado o no autorizado". Cualquier ajuste de la lista requiere revisión del código.
 
 ## Token Cloudflare
 
 Crear un API Token personalizado con:
-- Permiso: Account → Workers Scripts → Read (solo lectura).
+- Roles granulares: Content Read-Only + Metadata Read-Only, limitados a los dos Workers indicados.
 - Recurso: Include → Specific account → cuenta que contiene Running Coach.
 - Sin permisos Workers Scripts Edit/Write, Workers Routes, D1, KV, Secrets, Account Settings ni permisos globales.
 - No usar Global API Key.
