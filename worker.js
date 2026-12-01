@@ -42,6 +42,37 @@ const fromB64urlText = value => new TextDecoder().decode(fromB64urlBytes(value))
 
 const OAUTH_COOKIE = '__Host-rca_oauth';
 
+async function readTextLimited(request, maxBytes) {
+  const declaredLength = Number(request.headers.get('Content-Length') || 0);
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) throw new RangeError('BODY_TOO_LARGE');
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new RangeError('BODY_TOO_LARGE');
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 async function makeOAuthState(env, returnTo) {
   if (!env.STRAVA_CLIENT_SECRET) throw new Error('Falta STRAVA_CLIENT_SECRET.');
   const nonce = bytesToB64url(crypto.getRandomValues(new Uint8Array(16)));
@@ -392,8 +423,7 @@ async function v4EnsureSubscription(env,callback){
 }
 async function v4ReceiveEvent(req,env,ctx){
  if(!env.DB || !(await v4Subscription(env)))return V4_JSON({error:'Webhook sin configurar'},503);
- if(Number(req.headers.get('Content-Length')||0)>4096)return V4_JSON({error:'Grande'},413);
- const raw=await req.text();if(raw.length>4096)return V4_JSON({error:'Grande'},413);
+ let raw;try{raw=await readTextLimited(req,4096)}catch(err){const large=err?.message==='BODY_TOO_LARGE';return V4_JSON({error:large?'Grande':'JSON'},large?413:400);}
  let e;try{e=JSON.parse(raw)}catch(_){return V4_JSON({error:'JSON'},400)}
  if(String(e.subscription_id)!==String(await v4Subscription(env))||String(e.owner_id)!==V4_ID(env))return V4_JSON({error:'No autorizado'},403);
  if(!await allowRate(env,'webhook:'+V4_ID(env),120,60000,1))
@@ -431,10 +461,8 @@ async function v4Handle(req,env,ctx,url,cors){
  if(!env.DB)return V4_JSON({error:'Falta DB'},503,hdr);
  if(url.pathname==='/background/refresh'&&req.method==='POST'){
   if(req.headers.get('Origin')!==env.APP_ORIGIN)return V4_JSON({error:'Origen'},403,hdr);
-  if(Number(req.headers.get('Content-Length')||0)>4096)return V4_JSON({error:'Grande'},413,hdr);
   if(!await allowRate(env,'v4-refresh:'+V4_ID(env),60,60000,3))return V4_JSON({error:'Demasiadas peticiones'},429,{...hdr,'Retry-After':'60'});
-  let raw;try{raw=await req.text()}catch(_){return V4_JSON({error:'JSON'},400,hdr)}
-  if(raw.length>4096)return V4_JSON({error:'Grande'},413,hdr);
+  let raw;try{raw=await readTextLimited(req,4096)}catch(err){const large=err?.message==='BODY_TOO_LARGE';return V4_JSON({error:large?'Grande':'JSON'},large?413:400,hdr);}
   let body;try{body=JSON.parse(raw)}catch(_){return V4_JSON({error:'JSON'},400,hdr)}
   if(typeof body?.device_key!=='string'||!/^[A-Za-z0-9_-]{40,80}$/.test(body.device_key))return V4_JSON({error:'Clave de dispositivo invalida'},401,hdr);
   const row=await env.DB.prepare('SELECT device_hash FROM rc_v4_devices WHERE device_hash=? AND athlete_id=?').bind(await v4Hash(body.device_key),V4_ID(env)).first();
@@ -461,8 +489,7 @@ async function v4Handle(req,env,ctx,url,cors){
   if(Number(req.headers.get('Content-Length')||0)>4096)return V4_JSON({error:'Grande'},413,hdr);
   if(!await allowRate(env,'v4-enable:'+V4_ID(env),30,60000,6))return V4_JSON({error:'Demasiadas peticiones'},429,{...hdr,'Retry-After':'60'});
   if(!env.STRAVA_TOKEN_ENCRYPTION_KEY || !env.STRAVA_WEBHOOK_VERIFY_TOKEN)return V4_JSON({error:'Configura antes los tres secretos de V4'},503,hdr);
-  let raw;try{raw=await req.text()}catch(_){return V4_JSON({error:'JSON'},400,hdr)}
-  if(raw.length>4096)return V4_JSON({error:'Grande'},413,hdr);
+  let raw;try{raw=await readTextLimited(req,4096)}catch(err){const large=err?.message==='BODY_TOO_LARGE';return V4_JSON({error:large?'Grande':'JSON'},large?413:400,hdr);}
   let body;try{body=JSON.parse(raw)}catch(_){return V4_JSON({error:'JSON'},400,hdr)}
   if(typeof body.device_key!=='string'||!/^[A-Za-z0-9_-]{40,80}$/.test(body.device_key))return V4_JSON({error:'Clave de dispositivo invalida'},400,hdr);
   if(typeof body.refresh_token!=='string'||body.refresh_token.length<10||body.refresh_token.length>512)return V4_JSON({error:'Token invalido'},400,hdr);
@@ -536,8 +563,7 @@ export default {
           const links=await env.DB.prepare('SELECT strava_id,route_id FROM rc_route_links WHERE athlete_id=? LIMIT 2000').bind(athleteId).all();
           return json({ok:true,routes:(routes.results||[]).map(r=>({id:r.route_id,name:r.name,kind:r.kind,favorite:!!r.favorite,distanceM:r.distance_m,ascentM:r.ascent_m,geometry:JSON.parse(r.geometry_json),createdAt:r.created_at})),links:links.results||[]});
         }
-        if(Number(req.headers.get('Content-Length')||0)>50000)return json({error:'Solicitud demasiado grande'},413);
-        const raw=await req.text();if(raw.length>50000)return json({error:'Solicitud demasiado grande'},413);
+        let raw;try{raw=await readTextLimited(req,50000)}catch(err){return json({error:err?.message==='BODY_TOO_LARGE'?'Solicitud demasiado grande':'JSON incorrecto'},err?.message==='BODY_TOO_LARGE'?413:400);}
         let b;try{b=JSON.parse(raw)}catch(_){return json({error:'JSON incorrecto'},400)}
         const stravaId=String(b?.stravaId||'');
         if(!/^[1-9]\d{0,19}$/.test(stravaId))return json({error:'ID de Strava incorrecto'},400);
@@ -601,10 +627,7 @@ export default {
           if (!row) return json({exists:false,revision:0});
           return json({exists:true,revision:row.revision,updatedAt:row.updated_at,state:JSON.parse(row.data_json)});
         }
-        const contentLength=Number(req.headers.get('Content-Length')||0);
-        if (contentLength>2000000) return json({error:'Datos demasiado grandes.'},413);
-        const raw=await req.text();
-        if (raw.length>2000000) return json({error:'Datos demasiado grandes.'},413);
+        let raw;try{raw=await readTextLimited(req,2000000)}catch(err){return json({error:err?.message==='BODY_TOO_LARGE'?'Datos demasiado grandes.':'JSON no valido.'},err?.message==='BODY_TOO_LARGE'?413:400);}
         let body;
         try {body=JSON.parse(raw);} catch(_) {return json({error:'JSON no valido.'},400);}
         const d=body?.state;
@@ -652,11 +675,9 @@ export default {
       if(identity.status)return json({error:identity.error},identity.status);
       const athleteId=identity.id;
       if (!await rate('coach:' + athleteId, 60, 10)) return limited();
-      const declaredLength = Number(req.headers.get('Content-Length') || 0);
-      if (declaredLength > 12000) return json({error:'El contexto es demasiado grande.'},413);
       let raw;
-      try { raw = await req.text(); } catch (_) {return json({error:'No pude leer la pregunta.'},400);}
-      if (raw.length > 12000) return json({error:'El contexto es demasiado grande.'},413);
+      try { raw = await readTextLimited(req,12000); }
+      catch (err) { return err?.message==='BODY_TOO_LARGE' ? json({error:'El contexto es demasiado grande.'},413) : json({error:'No pude leer la pregunta.'},400); }
       let b;
       try {b=JSON.parse(raw);} catch (_) {return json({error:'Solicitud no válida.'},400);}
       if (typeof b.message !== 'string' || b.message.trim().length < 1 || b.message.length > 700 ||
@@ -704,10 +725,9 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
       if(identity.status)return json({error:identity.error},identity.status);
       const athleteId=identity.id;
       if (!await rate('intervals:' + athleteId, 60, 3)) return limited();
-      const declaredLength = Number(req.headers.get('Content-Length') || 0);
-      if (declaredLength > 15000) return json({error:'Sesión demasiado grande.'},413);
-      const raw=await req.text();
-      if (raw.length>15000) return json({error:'Sesión demasiado grande.'},413);
+      let raw;
+      try { raw = await readTextLimited(req,15000); }
+      catch (err) { return json({error:err?.message==='BODY_TOO_LARGE'?'Sesión demasiado grande.':'JSON no válido.'},err?.message==='BODY_TOO_LARGE'?413:400); }
       let body;
       try {body=JSON.parse(raw);} catch (_) {return json({error:'JSON no válido.'},400);}
       const apiAthlete=String(env.INTERVALS_ATHLETE_ID||'0').trim();
@@ -849,11 +869,9 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
       if (req.method !== 'POST') return json({ error: 'Metodo no permitido.' }, 405);
       if (req.headers.get('Origin') !== env.APP_ORIGIN) return json({ error: 'Origen no permitido.' }, 403);
       if (!env.STRAVA_CLIENT_ID || !env.STRAVA_CLIENT_SECRET) return json({ error: 'Configuración OAuth incompleta.' }, 503);
-      const declaredLength = Number(req.headers.get('Content-Length') || 0);
-      if (declaredLength > 4096) return json({ error: 'Solicitud demasiado grande.' }, 413);
       let raw;
-      try { raw = await req.text(); } catch (_) { return json({ error: 'json' }, 400); }
-      if (raw.length > 4096) return json({ error: 'Solicitud demasiado grande.' }, 413);
+      try { raw = await readTextLimited(req,4096); }
+      catch (err) { return err?.message==='BODY_TOO_LARGE' ? json({error:'Solicitud demasiado grande.'},413) : json({error:'json'},400); }
       let body;
       try { body = JSON.parse(raw); } catch (_) { return json({ error: 'json' }, 400); }
       const refreshToken = body && body.refresh_token;
