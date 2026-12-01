@@ -150,3 +150,6 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - Ajuste de mínimo privilegio: el auditor ya no enumera el inventario completo de Workers. Consulta directamente solo cool-base-171a y running-coach-mcp, para permitir token granular por Worker.
 - Permisos Cloudflare recomendados según el modelo granular vigente: Content Read-Only + Metadata Read-Only, limitados a esos Workers individuales. No se usa un permiso amplio de cuenta ni se concede D1/KV/Routes.
 - La ejecución sigue pendiente de revisión e integración aprobada del PR de preparación; no se ha creado token ni se ha consultado Cloudflare.
+
+
+- Condición de ejecución reforzada antes de integrar: workflow_dispatch exclusivamente y job solo cuando github.ref sea refs/heads/main. El entorno protegido debe permitir únicamente main; las ramas de desarrollo quedan excluidas del acceso al secreto.
