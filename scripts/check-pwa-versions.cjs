@@ -11,7 +11,7 @@ const cacheFiles = cached.filter(p => /\.(?:js|css)(?:\?|$)/i.test(p));
 const errors = [];
 
 for (const src of resources) {
-  const name = src.split('/').pop();
+  const name = src.split('/').pop().split('?')[0];
   const entry = cacheFiles.find(p => p.split('?')[0] === name);
   if (!entry) {
     errors.push(`Service Worker no precachea el recurso de script ${name}`);

@@ -14,7 +14,7 @@ concurrency:
 jobs:
   quality:
     name: Static, unit, PWA and secret checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout full history for secret scan
