@@ -19,8 +19,8 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 | Auditoría inicial | Completada | Inspección estática de arquitectura, cliente, Worker, PWA, D1 inferida, GitHub y Pages. |
 | Fase 1 — documentación y gobierno | Integrada | PR #1 integrado mediante squash en `main` (commit `c3c6578`). Documentación y reglas de gobierno publicadas. |
 | Fase 2 — base de calidad | Integrada | PR #2 integrado mediante squash en commit `07aa9d8`. `npm ci`, 10/10 unitarias, 3/3 E2E, Jekyll y allowlist de Pages verificados. Pages deployment #46641164881 completado con éxito. |
-| Fase 3 — protección PWA y pruebas | PR abierto · CI verde | PR #3 abierto en `pwa/phase-3-offline-resilience`. Versionado común, cache seguro, 10 unitarias y 9 E2E Chromium correctas, dos baselines visuales. Pendiente revisión iPhone físico; no integrar. |
-| Fase 4 — seguridad del Worker | Pendiente | Revisar OAuth, refresh, rate limiting, XSS, CSP, webhooks y privacidad GPS; cambios incrementales y pruebas. |
+| Fase 3 — protección PWA y pruebas | En validación final de PR #3 | Versionado automático por SHA de GitHub Pages, limpieza acotada de caches, preservación de datos, E2E Chromium + WebKit y vista previa aislada como artefacto. Integración autorizada al superar CI y revisión final; pruebas físicas iPhone tras publicar. |
+| Fase 4 — seguridad del Worker | Autorizada; preparación tras Fase 3 | Rama independiente. Auditoría OAuth/state/refresh, autenticación/autorización, interpolación HTML/XSS, CSP, abuso de endpoints y pruebas simuladas. No desplegar Worker ni cambiar producción. |
 | Fase 5 — D1 y migraciones | Pendiente | Obtener esquema real en solo lectura, definir baseline y migraciones locales/staging; producción solo con aprobación explícita. |
 | Fase 6 — despliegue controlado | Pendiente | Pipeline Pages/Worker con staging y aprobación manual para producción; sin despliegue automático no aprobado. |
 | Fase 7 — operación y recuperación | Pendiente | Verificar backups/Time Travel, documentar recuperación y health/version endpoint. Cualquier coste requiere aprobación. |
@@ -31,13 +31,13 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 3. Playwright fijado como dependencia de desarrollo para E2E y capturas visuales de humo.
 4. GitHub Actions solo para PR, con `contents: read`, sin secretos, sin SQL y sin despliegues.
 5. Escaneo heurístico del historial completo alcanzable en checkout; nunca imprimir valores detectados.
-6. Comprobación PWA informativa durante la fase 2: detecta desajustes pero no modifica archivos ni hace fallar CI por el problema conocido.
+6. Comprobación PWA bloqueante: el SHA `site.github.build_revision` de Jekyll identifica automáticamente cada versión publicada; sin contador manual.
 7. `package-lock.json` generado por `npm install --package-lock-only` en GitHub Actions (Node 22), recuperado del artefacto temporal e incorporado al repositorio. CI usa `npm ci --ignore-scripts --no-audit --no-fund`.
 8. No se dispone de ejecución de navegador/Node local desde el conector GitHub; los resultados reales de ejecución deben proceder de GitHub Actions.
 9. Producción, Cloudflare y D1 permanecen fuera del alcance.
 
 ## Hallazgos técnicos conocidos
-- El HTML carga `core.js`, `app.js` y `sync.js` con `v=91`; el Service Worker precarga `v=90`. El script de comprobación debe detectarlo.
+- El desajuste histórico de versiones `v91`/`v90` quedó superado: `sw.js` usa la revisión Git de Pages como versión automática de caché y `updateViaCache: none` fuerza la comprobación de script.
 - El service worker anterior usaba network-first genérico y borraba todas las caches del origen; sustituido en Fase 3 por precache versionado, fallback offline y limpieza acotada.
 - El esquema D1 documentado sigue siendo inferido del SQL del Worker, no un esquema verificado.
 - No se pudo comparar el Worker de producción con el código del repositorio.
@@ -47,7 +47,8 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - [x] Obtener resultados de GitHub Actions del PR #2: workflow verde, 10/10 unitarias y 3/3 Playwright.
 - [x] Añadir `_config.yml` con exclusiones Jekyll explícitas y validar `_site` en GitHub Actions.
 - [x] Generar `package-lock.json` auténtico en GitHub Actions y validar `npm ci`.
-- [ ] Resolver en Fase 3 el versionado de recursos PWA, instalación/actualización/offline y snapshots visuales.
+- [x] Resolver el versionado PWA automático y añadir pruebas de actualización, offline, persistencia y caches ajenos.
+- [ ] Completar CI Chromium + WebKit y revisión final del PR #3.
 - [ ] Ampliar E2E a edición de sesión, registro de actividad, evaluación, peso y export/import con fixtures sintéticos.
 - [ ] Revisar endpoints sensibles del Worker y los puntos de inserción HTML.
 - [ ] Obtener esquema D1 real mediante acceso de solo lectura autorizado.
@@ -114,3 +115,14 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - No se ha modificado Cloudflare, D1, secretos ni conexiones reales de Strava/Intervals. El PR #3 no se ha integrado.
 
 - Última ejecución tras los cambios del Service Worker: #46642789440, éxito. Resultado: 10/10 unitarias y 9/9 E2E; comprobador PWA, ESLint, sintaxis y escaneo heurístico correctos.
+
+
+### 2026-12-01 — Revisión final de Fase 3 y ampliación solicitada
+- Se detectó que el primer diseño de Fase 3 todavía dependía de incrementar manualmente `CACHE_VERSION`; no se integró en ese estado.
+- Corrección en curso en `pwa/phase-3-offline-resilience`: `sw.js` usa `site.github.build_revision` de Jekyll como clave de caché. Cada commit publicado genera una clave SHA distinta automáticamente; no requiere intervención manual. El registro mantiene `updateViaCache: 'none'`.
+- El servidor de pruebas local simula la sustitución del SHA y permite verificar una actualización real de Service Worker, sin servicios externos.
+- Playwright incorpora proyecto WebKit para flujos funcionales principales; los tests de actualización/offline de Service Worker y los snapshots visuales específicos de Chromium se ejecutan en Chromium.
+- Se añade un artefacto estático aislado `running-coach-pr-preview` con los recursos de la PWA y el SHA de PR resuelto. No se publica en Pages ni comparte almacenamiento/caches con la PWA instalada.
+- Pendiente ejecutar CI completo y revisar el resultado antes de integrar PR #3. La integración está autorizada por el usuario condicionada a estas comprobaciones.
+- Tras publicar, las pruebas en el iPhone se harán sobre la PWA existente; no se debe eliminar ni reinstalar. Se comprobarán apertura, versión actualizada, datos locales, offline y reconexión. La exportación de seguridad ya ha sido confirmada por el usuario.
+- Fase 4 autorizada en rama independiente. Prohibido desplegar Worker o alterar Cloudflare/D1/secretos/configuración de producción. Antes de cualquier futuro despliegue backend se exige comparar `worker.js` del repo con el código desplegado y definir rollback verificable.
