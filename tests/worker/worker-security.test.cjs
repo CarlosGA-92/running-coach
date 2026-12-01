@@ -96,7 +96,8 @@ test('callback OAuth manual devuelve CSP nonce y no usa handlers inline', async 
     const html = await response.text();
     assert.match(html, /<script nonce=/);
     assert.doesNotMatch(html, /\sonclick\s*=/i);
-    assert.match(html, /synthetic-access-token/ === false ? /textarea/ : /textarea/);
+    assert.match(html, /<textarea id="c"/);
+    assert.doesNotMatch(html, /synthetic-access-token|synthetic-refresh-token/);
   });
 });
 
