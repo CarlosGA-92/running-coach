@@ -80,3 +80,13 @@ La autorización para una fase no implica autorización para ninguna de estas ac
 - Sé directo y honesto. Diferencia hechos verificados, inferencias y propuestas.
 - Si no hay acceso a Cloudflare, D1, dispositivos o servicios externos, indícalo.
 - Mantén `docs/project-roadmap.md` como fuente de continuidad del proyecto.
+
+## Reglas específicas de la PWA
+- La versión de caché se define en un único punto (`CACHE_VERSION` en `sw.js`). Los recursos del HTML no deben duplicar versiones en query strings.
+- Al cambiar recursos estáticos, incrementa `CACHE_VERSION` para forzar una instalación de caché completa y atómica.
+- El Service Worker solo administra caches con el prefijo propio de Running Coach. Nunca borres caches ajenos.
+- La activación/actualización del Service Worker no debe leer, borrar, migrar ni sobrescribir `localStorage` o IndexedDB. El estado deportivo local debe sobrevivir a cualquier actualización de recursos.
+- No cachees respuestas de APIs, OAuth ni servicios externos. La caché offline se limita a recursos estáticos y navegación de la aplicación.
+- Los tests de actualización/offline deben usar el servidor local de pruebas, datos sintéticos y endpoints de simulación. No conectar Strava, Intervals.icu, Worker ni D1 reales.
+- Los baselines visuales solo se actualizan de forma deliberada; no regenerarlos automáticamente en CI de validación.
+- La validación en Chromium no sustituye la comprobación física de instalación y actualización en Safari/iOS.
