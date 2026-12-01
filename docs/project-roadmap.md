@@ -19,7 +19,7 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 | Auditoría inicial | Completada | Inspección estática de arquitectura, cliente, Worker, PWA, D1 inferida, GitHub y Pages. |
 | Fase 1 — documentación y gobierno | Integrada | PR #1 integrado mediante squash en `main` (commit `c3c6578`). Documentación y reglas de gobierno publicadas. |
 | Fase 2 — base de calidad | Integrada | PR #2 integrado mediante squash en commit `07aa9d8`. `npm ci`, 10/10 unitarias, 3/3 E2E, Jekyll y allowlist de Pages verificados. Pages deployment #46641164881 completado con éxito. |
-| Fase 3 — protección PWA y pruebas | En curso · PR pendiente | Rama independiente `pwa/phase-3-offline-resilience`. Versión común, cache seguro y pruebas PWA/E2E/visuales en desarrollo. No cambiar lógica deportiva. |
+| Fase 3 — protección PWA y pruebas | PR abierto · CI verde | PR #3 abierto en `pwa/phase-3-offline-resilience`. Versionado común, cache seguro, 10 unitarias y 9 E2E Chromium correctas, dos baselines visuales. Pendiente revisión iPhone físico; no integrar. |
 | Fase 4 — seguridad del Worker | Pendiente | Revisar OAuth, refresh, rate limiting, XSS, CSP, webhooks y privacidad GPS; cambios incrementales y pruebas. |
 | Fase 5 — D1 y migraciones | Pendiente | Obtener esquema real en solo lectura, definir baseline y migraciones locales/staging; producción solo con aprobación explícita. |
 | Fase 6 — despliegue controlado | Pendiente | Pipeline Pages/Worker con staging y aprobación manual para producción; sin despliegue automático no aprobado. |
@@ -94,3 +94,21 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - Fase 3 en rama `pwa/phase-3-offline-resilience`, basada en el merge de Fase 2. Primeros cambios: retirar query strings duplicadas de `index.html`, `CACHE_VERSION` único `v92`, Service Worker que elimina solo caches `rca-static-*` anteriores y no toca localStorage/IndexedDB, registro `updateViaCache: none`, checker PWA bloqueante y servidor de tests con simulación local de actualización.
 - Tests añadidos: registro de peso, carrera manual y sensaciones, instalación/prerrequisitos PWA, offline/recuperación, actualización con conservación del estado local y dos regresiones visuales de navegación.
 - No se conectan servicios reales ni se toca Cloudflare/D1. Falta validar el comportamiento real en iPhone.
+
+
+## Propuesta de protección de `main` (documentación; no aplicada)
+- Exigir Pull Request para cualquier cambio en `main`.
+- Exigir que el check `Static, unit, PWA and secret checks` termine correctamente antes de permitir el merge.
+- Exigir que la rama esté actualizada con `main` antes de integrar, para evitar validar una base obsoleta.
+- Bloquear force-push y borrado de `main`.
+- No exigir un número mínimo de aprobaciones mientras el repositorio tenga un único mantenedor; mantener la aprobación explícita del usuario como regla operativa.
+- No activar todavía reglas, branch protection, rulesets ni cambios de permisos. Aplicación reservada a aprobación explícita.
+
+### 2026-12-01 — Fase 3, validación automatizada
+- PR #3: https://github.com/CarlosGA-92/running-coach/pull/3 (abierto, no integrado).
+- Workflow #46642414817 completado con éxito: `npm ci`, sintaxis, ESLint, 10/10 unitarias, checker PWA bloqueante, escaneo heurístico y Playwright Chromium 9/9. Incluye offline/reconexión, actualización de Service Worker con conservación de datos, registro de peso, carrera manual/sensaciones y dos regresiones visuales.
+- Baselines visuales PNG: `tests/e2e/app.spec.cjs-snapshots/navigation-desktop-linux.png` y `navigation-mobile-linux.png`.
+- Primer intento E2E de actualización falló por el estado compartido del simulador de versión entre reintentos y por usar un marcador dentro del objeto de dominio. Se aisló la versión inicial por test y se verificó la persistencia con una clave local de test separada, además de comprobar los pesos reales sintéticos. La ejecución final quedó 9/9.
+- Pendiente exclusivamente la validación física en iPhone/Safari tras una futura publicación: instalación Añadir a pantalla de inicio, apertura standalone, offline/reconexión y conservación de estado al actualizar. Antes de probar actualización en el dispositivo real, exportar una copia de seguridad local.
+- La propuesta de protección de `main` está documentada, pero no se ha aplicado ninguna regla ni cambio de permisos.
+- No se ha modificado Cloudflare, D1, secretos ni conexiones reales de Strava/Intervals. El PR #3 no se ha integrado.
