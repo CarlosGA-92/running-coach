@@ -1,0 +1,8 @@
+node_modules/
+playwright-report/
+test-results/
+playwright/.cache/
+.DS_Store
+.env
+.env.*
+!.env.example
