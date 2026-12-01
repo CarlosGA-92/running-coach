@@ -27,7 +27,9 @@ const cached = filesBlock
 
 for (const src of resources) {
   const url = new URL(src, 'https://running-coach.invalid/');
-  if (url.searchParams.has('v')) errors.push(src + ': elimina el versionado duplicado del HTML');
+  if (url.searchParams.get('v') !== '{{ site.github.build_revision }}') {
+    errors.push(src + ': el versionado debe usar el mismo site.github.build_revision que el Service Worker');
+  }
   if (!cached.some(file => new URL(file, 'https://running-coach.invalid/').pathname === url.pathname)) {
     errors.push(src + ': recurso del frontend ausente en el precache');
   }
