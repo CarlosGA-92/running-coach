@@ -306,12 +306,13 @@ async function v4UpdateState(env,change,activity){
   if(!Array.isArray(state.runs)||!Array.isArray(state.extras)) throw Error('Estado incompatible');
   const actId=String(activity.id);
   const beforeRuns=state.runs.length,beforeExtras=state.extras.length;
+  let linkCleared=false;
   if(change==='delete'){
    const removedIds=new Set(state.runs.filter(r=>String(r.stravaId)===actId).map(r=>r.id));
    state.runs=state.runs.filter(r=>String(r.stravaId)!==actId);
    state.extras=state.extras.filter(e=>String(e.stravaId)!==actId);
    // Retain workout planning and notes, but remove the link to the deleted activity.
-   if(Array.isArray(state.workouts))state.workouts.forEach(w=>{if(removedIds.has(w.runId))w.runId=null;});
+   if(Array.isArray(state.workouts))state.workouts.forEach(w=>{if(removedIds.has(w.runId)){w.runId=null;linkCleared=true;}});
   }else{
    if(state.runs.some(r=>String(r.stravaId)===actId)||state.extras.some(e=>String(e.stravaId)===actId))return 'duplicate';
    if(['Run','TrailRun','VirtualRun'].includes(activity.sport_type||activity.type))state.runs.push(v4Run(activity));
@@ -321,7 +322,7 @@ async function v4UpdateState(env,change,activity){
     state.extras.push(ex);
    }else return 'ignored';
   }
-  if(state.runs.length===beforeRuns&&state.extras.length===beforeExtras)return 'duplicate';
+  if(state.runs.length===beforeRuns&&state.extras.length===beforeExtras&&!linkCleared)return 'duplicate';
   const data=JSON.stringify(state);
   if(data.length>1700000)throw Error('Estado D1 supera limite de tamano');
   const save=await env.DB.prepare('UPDATE running_coach_state SET data_json=?,revision=revision+1,updated_at=? WHERE athlete_id=? AND revision=?')
@@ -399,7 +400,7 @@ async function v4ReceiveEvent(req,env,ctx){
   return V4_JSON({ok:true});
  }
  if(e.object_type!=='activity'||!['create','delete'].includes(e.aspect_type))return V4_JSON({ok:true,ignored:true});
- if(!/^\d+$/.test(String(e.object_id))||!Number.isSafeInteger(Number(e.event_time))||Number(e.event_time)<=0)
+ if(!/^[1-9]\d{0,19}$/.test(String(e.object_id))||!Number.isSafeInteger(Number(e.event_time))||Number(e.event_time)<=0)
   return V4_JSON({error:'Evento no válido'},400);
  // Acknowledge immediately. A durable event record is written before returning 200.
  const key=[e.subscription_id,e.object_id,e.aspect_type,e.event_time].join(':');
