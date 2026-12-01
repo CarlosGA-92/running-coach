@@ -80,12 +80,12 @@ async function verifyOAuthState(env, state, cookieNonce) {
     if (payload.v !== 1 || !Number.isFinite(age) || age < -60000 || age > 15 * 60 * 1000) return null;
     if (typeof payload.nonce !== 'string' || !/^[A-Za-z0-9_-]{20,24}$/.test(payload.nonce) ||
         payload.nonce !== cookieNonce) return null;
-    if (payload.manual === true) return { manual: true, returnTo: null };
+    if (payload.manual === true) return { manual: true, returnTo: null, nonce: payload.nonce };
     if (typeof payload.returnTo !== 'string' || payload.returnTo.length > 2048) return null;
     const target = new URL(payload.returnTo);
     const app = new URL(env.APP_ORIGIN);
     if (target.origin !== app.origin || target.protocol !== app.protocol || target.username || target.password) return null;
-    return { manual: false, returnTo: target.toString() };
+    return { manual: false, returnTo: target.toString(), nonce: payload.nonce };
   } catch (_) {
     return null;
   }
@@ -762,8 +762,8 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
         if (target.origin !== new URL(env.APP_ORIGIN).origin || target.protocol !== new URL(env.APP_ORIGIN).protocol)
           return json({ error: 'Origen no permitido' }, 403);
       }
-      let state;
-      try { state = await makeOAuthState(env, ret); }
+      let signedState;
+      try { signedState = await makeOAuthState(env, ret); }
       catch (_) { return json({ error: 'No se pudo iniciar OAuth.' }, 503); }
       const q = new URLSearchParams({
         client_id: env.STRAVA_CLIENT_ID, response_type: 'code', approval_prompt: 'auto',
@@ -836,7 +836,8 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
             ...SECURITY_HEADERS,
             'Content-Type': 'text/html; charset=utf-8',
             'Set-Cookie': clearOAuthCookie,
-            'Content-Security-Policy': "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"
+            'Content-Security-Policy': "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'",
+            'Set-Cookie': clearStateCookie
           }
         });
       }
