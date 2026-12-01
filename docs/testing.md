@@ -133,3 +133,14 @@ Workflow #46649012418: **correcto**.
 - [Descargar vista previa aislada](https://github.com/CarlosGA-92/running-coach/actions/runs/46649012418/artifacts/15488932588)
 - [Informe Playwright](https://github.com/CarlosGA-92/running-coach/actions/runs/46649012418/artifacts/15488817683)
 - [Ejecución CI](https://github.com/CarlosGA-92/running-coach/actions/runs/46649012418)
+
+## Fase 4 — pruebas aisladas del Worker
+
+La suite `tests/worker/worker-security.test.cjs` carga el código del Worker en un contexto Node con `fetch` sustituido por un stub. Las pruebas actuales verifican que las rutas de estado, rutas GPS, Coach, Intervals y Mis rutas rechazan solicitudes no autorizadas antes de llamar a servicios externos o D1. No se configuran bindings reales ni se contacta con Cloudflare, Strava, Intervals.icu o Workers AI.
+
+Los casos `TODO` representan riesgos identificados en la auditoría que todavía no están corregidos: OAuth state de un solo uso, endpoint legado `/refresh`, allowlist del proxy general, propiedad de actividad en webhook y rate limiting. No se consideran controles resueltos ni pruebas aprobadas. Se convertirán en tests de aceptación al implementar cada corrección.
+
+La auditoría inicial está en `docs/security-audit-phase4.md`. El Worker no se ha modificado. No se desplegará ningún cambio backend en esta fase. Antes de plantear un despliegue hay que obtener el código desplegado desde Cloudflare, comparar su SHA-256 con `worker.js` del commit de referencia y ensayar el procedimiento de recuperación.
+
+### Estado de publicación de Fase 3
+PR #3 integrado en commit `333dd9597d7deb728376bb06270475f8e81335a4`. CI final #46649454909: 10/10 unitarias y 14/14 Playwright (Chromium 9/9, WebKit 5/5); deployment de Pages #46649747699 completado con éxito. La validación en iPhone físico sigue pendiente. La PWA existente no debe eliminarse ni reinstalarse.
