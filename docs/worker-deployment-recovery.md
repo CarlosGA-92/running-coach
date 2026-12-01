@@ -33,6 +33,8 @@
 
 - [Cloudflare Workers Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/): el rollback crea un nuevo deployment que activa la versión seleccionada.
 - [Cloudflare Workers Rate Limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/): límites aproximados y aplicados por ubicación; no equivalen a un contador global estricto.
+- [Get Worker Script Content API](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/content/methods/get/): descarga de solo lectura del contenido del script.
+- [Wrangler Workers commands](https://developers.cloudflare.com/workers/wrangler/commands/workers/): lista de versiones, deployments y rollback.
 
 ## Estado actual
 
