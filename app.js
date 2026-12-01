@@ -256,7 +256,7 @@
     return `<div class="card"><h2>Lo esperado vs. lo realizado</h2><h3>${esc(o.label)}</h3>
       <div class="row between" style="margin-top:8px"><span>Duracion</span><b>${fmtMin(o.e.minutes)} → ${fmtMin(run.durationS/60)} min</b></div>
       <div class="row between"><span>RPE orientativo</span><b>${o.e.rpeMin}–${o.e.rpeMax}/10</b></div>
-      <div class="row between"><span>RPE declarado</span><b>${run.feeling ? run.feeling.rpe+'/10' : 'Pendiente'}</b></div>
+      <div class="row between"><span>RPE declarado</span><b>${esc(run.feeling ? run.feeling.rpe+'/10' : 'Pendiente')}</b></div>
       <div class="sub" style="margin-top:8px">${esc(o.detail)}</div>
       <div class="note">Proxima decision: ${esc(o.next)}</div>
       ${o.retrospective?'<div class="sub small">Criterio orientativo reconstruido a partir del plan guardado; no fue una prevision registrada antes de esa salida.</div>':''}
@@ -1651,7 +1651,7 @@
        ${r.stravaId?`<div class="card"><h2>V10.1 · Tu recorrido</h2><div class="sub">Mapa GPS y perfil de elevacion (solo lectura).</div><div class="btns"><button class="primary" data-act="route-open" data-id="${esc(r.id)}">Ver recorrido</button></div></div>`:''}
       <div class="card"><h2>Parciales por km</h2>${sp.length ? barChart(sp.map(s => ({ l: s.km, y: s.paceSec / 60 })), v => v.toFixed(1)) + sp.map(s => `<div class="row between small"><span>km ${s.km}${s.partial ? ' (parcial)' : ''}</span><span>${R.fmtPace(s.paceSec)} min/km${s.hr ? ' · ' + Math.round(s.hr) + ' lpm' : ''}</span></div>`).join('') : `<div class="sub">${r.stravaId ? 'Aún no cargados.' : 'No disponibles en carreras manuales.'}</div>${r.stravaId && S.strava.tokens ? `<div class="btns"><button data-act="load-splits" data-id="${esc(r.id)}">Cargar parciales</button></div>` : ''}`}</div>
       <div class="card"><h2>Sensaciones</h2>
-        <label>Esfuerzo percibido: <b id="rpeV">${f.rpe}</b>/10</label><input type="range" min="1" max="10" id="fRpe" value="${esc(f.rpe)}">
+        <label>Esfuerzo percibido: <b id="rpeV">${esc(f.rpe)}</b>/10</label><input type="range" min="1" max="10" id="fRpe" value="${esc(f.rpe)}">
         <label>Respiración</label><select id="fBr">${['Muy cómoda', 'Cómoda', 'Algo exigida', 'Muy exigida', 'Me ahogaba'].map((t, i) => `<option value="${esc(i + 1)}" ${f.breathing === i + 1 ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <label>Fatiga muscular</label><select id="fFa">${['Nada', 'Poca', 'Media', 'Bastante', 'Muy cargadas'].map((t, i) => `<option value="${esc(i + 1)}" ${f.fatigue === i + 1 ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <label>Molestias o dolores (vacío si no hubo)</label><input id="fPain" value="${esc(f.pain)}" placeholder="Ej.: tibia derecha">
@@ -1679,7 +1679,7 @@
         <label>Fecha</label><input type="date" data-ui="gform.date" value="${esc(f.date)}">
         <label>Tiempo objetivo (min:seg, solo si es «conseguir un tiempo»)</label><input data-ui="gform.time" placeholder="27:30" value="${esc(f.time)}">
         <div class="btns"><button class="primary" data-act="goal-custom">Crear objetivo</button></div></div>
-      ${hist.length ? `<div class="card"><h2>Historial</h2>${hist.map(x => `<div class="row between small" style="margin:4px 0"><span>${esc(x.title)}</span><span class="sub">${lab[x.status] || x.status}${x.resultSec ? ' · ' + R.fmtDur(x.resultSec) : ''}</span></div>`).join('')}</div>` : ''}`;
+      ${hist.length ? `<div class="card"><h2>Historial</h2>${hist.map(x => `<div class="row between small" style="margin:4px 0"><span>${esc(x.title)}</span><span class="sub">${esc(lab[x.status] || x.status)}${x.resultSec ? ' · ' + R.fmtDur(x.resultSec) : ''}</span></div>`).join('')}</div>` : ''}`;
   }
 
   /* ---- Editor de sesión ---- */
