@@ -2,6 +2,7 @@
 const CACHE_VERSION = 'v92';
 const CACHE_PREFIX = 'rca-static-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
+const LEGACY_CACHE_NAMES = new Set(['rca-v90']);
 const FILES = [
   './',
   './index.html',
@@ -34,7 +35,11 @@ self.addEventListener('activate', event => {
     // Solo se eliminan caches antiguos de Running Coach; no se tocan otros
     // caches del mismo origen ni localStorage/IndexedDB.
     await Promise.all(names
-      .filter(name => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME)
+      .filter(name => {
+        const previousVersion = name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME;
+        const knownLegacyVersion = LEGACY_CACHE_NAMES.has(name);
+        return previousVersion || knownLegacyVersion;
+      })
       .map(name => caches.delete(name)));
     await self.clients.claim();
   })());
