@@ -128,10 +128,10 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - Fase 4 autorizada en rama independiente. Prohibido desplegar Worker o alterar Cloudflare/D1/secretos/configuración de producción. Antes de cualquier futuro despliegue backend se exige comparar `worker.js` del repo con el código desplegado y definir rollback verificable.
 
 ### 2026-12-01 — Resultado final de validación Fase 3
-- PR #3: `pwa/phase-3-offline-resilience`, head `7fdc0dcefe0cc30c903ecdba69e45f253feb33f2`. CI #46648200930 verde: 10/10 unitarias, 14/14 Playwright (Chromium 9/9, WebKit 5/5), sintaxis, ESLint, checker PWA bloqueante y secret scan correctos.
+- PR #3: `pwa/phase-3-offline-resilience`, head `e18cb070e76c8b26118d0cf1de2720857ee56748`. CI #46649012418 verde: 10/10 unitarias, 14/14 Playwright (Chromium 9/9, WebKit 5/5), sintaxis, ESLint, checker PWA bloqueante y secret scan correctos.
 - El versionado se deriva del mismo `site.github.build_revision` para `CACHE_VERSION` y query strings `?v=` de HTML/CSS/JS/manifest/iconos. No hay contadores manuales. `updateViaCache: 'none'` fuerza la actualización del script.
 - Los recursos estáticos son network-first con fallback a cache propia; test sintético demuestra que un `app.js` antiguo no prevalece sobre la red. Offline y reconexión también verificados.
 - Prueba de actualización: nueva caché instalada, caché anterior `rca-static-*` y legado `rca-v90` eliminados, cache ajena y su contenido conservados, localStorage/peso sintético intactos.
-- Preview aislado de 10 archivos generado con SHA `23d80bd20a06d7a6cfa10ed2d876b15e299a42cd`; artefacto disponible siete días. No se publicó ni modificó Pages/Worker.
+- Preview aislado de 10 archivos generado con SHA `23a49411974f5ef1b071b3b89b495fc9b3dc66e1`; artefacto disponible siete días. No se publicó ni modificó Pages/Worker.
 - PR #3 queda listo para integración autorizada. Tras merge, comprobar build/deploy de GitHub Pages y contenido servido de `index.html`/`sw.js` antes de pedir la validación en iPhone.
 - Fase 4: iniciar rama independiente tras integrar Fase 3. No desplegar Worker; antes de cualquier despliegue backend se exige comprobar paridad exacta del código desplegado en Cloudflare con `worker.js` y validar recuperación/rollback.
