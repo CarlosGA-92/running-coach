@@ -9,6 +9,21 @@ const patterns = [
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/
 ];
 
+const knownSyntheticTestFixtures = new Set(["synthetic-state-token-123456","synthetic-routes-token-123456","synthetic-coach-success-token","synthetic-intervals-token","synthetic-intervals-key","synthetic-v4-rotated","synthetic-refresh-token","synthetic-new-refresh-token","synthetic-old-refresh-token","synthetic-client-secret","synthetic-token-123456","synthetic-token-valid-123456","synthetic-token-other-account","synthetic-coach-token-123456"]);
+const syntheticFixturePatterns = [
+  /(?:STRAVA_CLIENT_SECRET|INTERVALS_API_KEY|STRAVA_TOKEN_ENCRYPTION_KEY|STRAVA_WEBHOOK_VERIFY_TOKEN)\\s*[:=]\\s*["']?([A-Za-z0-9._~+/-]{16,})/ig,
+  /Bearer\\s+([A-Za-z0-9._~-]{20,})/ig,
+  /refresh_token["']?\\s*:\\s*["']([A-Za-z0-9._~-]{20,})/ig
+];
+
+function isKnownSyntheticTestFixture(file, content) {
+  if (file !== 'tests/worker/worker-security.test.cjs') return false;
+  const values = syntheticFixturePatterns.flatMap(pattern =>
+    [...content.matchAll(pattern)].map(match => match[1])
+  );
+  return values.length > 0 && values.every(value => knownSyntheticTestFixtures.has(value));
+}
+
 // Git patch history covers both added and later-deleted lines without printing their contents.
 const result = spawnSync('git', ['log', '--all', '--format=COMMIT%x20%H', '--no-ext-diff', '--unified=0', '--', '.'], {
   encoding: 'utf8',
@@ -36,7 +51,7 @@ for (const line of result.stdout.split('\n')) {
   }
   if (line.startsWith('--- ') || !/^[+-]/.test(line)) continue;
   const content = line.slice(1);
-  if (patterns.some(pattern => pattern.test(content))) {
+  if (patterns.some(pattern => pattern.test(content)) && !isKnownSyntheticTestFixture(file, content)) {
     hits.add(`${commit}:${file || '(archivo no identificado)'}`);
   }
 }
