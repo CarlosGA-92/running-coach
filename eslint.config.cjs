@@ -19,7 +19,8 @@ module.exports = [
         navigator: 'readonly',
         fetch: 'readonly',
         caches: 'readonly',
-        Buffer: 'readonly'
+        Buffer: 'readonly',
+        Response: 'readonly'
       }
     },
     rules: js.configs.recommended.rules
