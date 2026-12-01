@@ -28,10 +28,10 @@ function makeEnv(extra = {}) {
   };
 }
 
-async function call(pathname, init = {}, extraEnv = {}) {
+async function call(pathname, init = {}, extraEnv = {}, ctx = { waitUntil: () => {} }) {
   const worker = await getWorker();
   const request = new globalThis.Request('https://worker.example' + pathname, init);
-  return worker.fetch(request, makeEnv(extraEnv), { waitUntil: () => {} });
+  return worker.fetch(request, makeEnv(extraEnv), ctx);
 }
 
 async function withFetch(mock, action) {
@@ -240,6 +240,83 @@ test('rate limiter detiene Coach IA antes de ejecutar el servicio', async () => 
     assert.equal(response.status, 429);
     assert.equal(response.headers.get('Retry-After'), '60');
     assert.equal(aiCalls, 0);
+  });
+});
+
+test('webhook de borrado elimina solo tras confirmar 404 en Strava y conserva el plan', async () => {
+  const keyBytes = new Uint8Array(32).fill(7);
+  const keyString = Buffer.from(keyBytes).toString('base64');
+  const cryptoKey = await globalThis.crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['encrypt']);
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = new Uint8Array(await globalThis.crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv }, cryptoKey, new TextEncoder().encode('synthetic-v4-refresh-token')
+  ));
+  let refreshCipher = Buffer.from(iv).toString('base64') + '.' + Buffer.from(encrypted).toString('base64');
+  let state = {
+    runs: [{ id: 'v4s_987', stravaId: 987 }],
+    extras: [],
+    workouts: [{ id: 'planned-1', runId: 'v4s_987', title: 'Rodaje sintético' }]
+  };
+  let eventStatus = null;
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => {
+              if (sql.includes('SELECT value FROM rc_v4_config')) return { value: '77' };
+              if (sql.includes('SELECT refresh_cipher FROM rc_v4_credentials')) return { refresh_cipher: refreshCipher };
+              if (sql.includes('SELECT revision,data_json FROM running_coach_state'))
+                return { revision: 1, data_json: JSON.stringify(state) };
+              return null;
+            },
+            run: async () => {
+              if (sql.includes('UPDATE rc_v4_credentials')) {
+                refreshCipher = args[0];
+                return { meta: { changes: 1 } };
+              }
+              if (sql.includes('UPDATE running_coach_state')) {
+                state = JSON.parse(args[0]);
+                return { meta: { changes: 1 } };
+              }
+              if (sql.includes('UPDATE rc_v4_events SET status')) {
+                eventStatus = args[0];
+                return { meta: { changes: 1 } };
+              }
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const pending = [];
+  await withFetch(async url => {
+    const target = String(url);
+    if (target === 'https://www.strava.com/oauth/token')
+      return jsonResponse({ access_token: 'synthetic-v4-access', refresh_token: 'synthetic-v4-rotated', expires_at: 1999999999 });
+    if (target === 'https://www.strava.com/api/v3/activities/987')
+      return new globalThis.Response(null, { status: 404 });
+    throw new Error('Upstream inesperado: ' + target);
+  }, async () => {
+    const response = await call('/webhook/strava', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subscription_id: 77, owner_id: 12345, object_type: 'activity',
+        aspect_type: 'delete', object_id: 987, event_time: 1700000000
+      })
+    }, { DB: db, STRAVA_TOKEN_ENCRYPTION_KEY: keyString }, {
+      waitUntil: promise => pending.push(promise)
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+    await Promise.all(pending);
+    assert.equal(eventStatus, 'saved');
+    assert.deepEqual(state.runs, []);
+    assert.deepEqual(state.extras, []);
+    assert.equal(state.workouts[0].runId, null);
+    assert.equal(state.workouts[0].title, 'Rodaje sintético');
   });
 });
 
