@@ -126,10 +126,10 @@ El workflow genera el artefacto `running-coach-pr-preview` con los diez recursos
 La vista previa utiliza un origen local distinto de GitHub Pages, por lo que su almacenamiento y caches están aislados de la instalación de producción.
 
 ### Ejecución final de Fase 3 — 1 de diciembre de 2026
-Workflow #46648200930: **correcto**.
+Workflow #46649012418: **correcto**.
 - `npm ci`, sintaxis JavaScript, ESLint, 10/10 unitarias, checker PWA bloqueante y escaneo heurístico de secretos: correctos.
 - Playwright: **14/14**. Chromium 9/9 (incluye actualización automática, asset obsoleto, offline/reconexión, persistencia local, preservación de cache ajena y dos snapshots); WebKit 5/5 (flujos funcionales principales).
-- Vista previa aislada: 10 archivos, revisión renderizada `23d80bd20a06d7a6cfa10ed2d876b15e299a42cd`, sin publicación en Pages.
-- [Descargar vista previa aislada](https://github.com/CarlosGA-92/running-coach/actions/runs/46648200930/artifacts/15488012574)
-- [Informe Playwright](https://github.com/CarlosGA-92/running-coach/actions/runs/46648200930/artifacts/15488372277)
-- [Ejecución CI](https://github.com/CarlosGA-92/running-coach/actions/runs/46648200930)
+- Vista previa aislada: 10 archivos, revisión renderizada `23a49411974f5ef1b071b3b89b495fc9b3dc66e1`, sin publicación en Pages.
+- [Descargar vista previa aislada](https://github.com/CarlosGA-92/running-coach/actions/runs/46649012418/artifacts/15488932588)
+- [Informe Playwright](https://github.com/CarlosGA-92/running-coach/actions/runs/46649012418/artifacts/15488817683)
+- [Ejecución CI](https://github.com/CarlosGA-92/running-coach/actions/runs/46649012418)
