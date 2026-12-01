@@ -18,7 +18,7 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 |---|---|---|
 | Auditoría inicial | Completada | Inspección estática de arquitectura, cliente, Worker, PWA, D1 inferida, GitHub y Pages. |
 | Fase 1 — documentación y gobierno | Integrada | PR #1 integrado mediante squash en `main` (commit `c3c6578`). Documentación y reglas de gobierno publicadas. |
-| Fase 2 — base de calidad | En curso | Rama `test/phase-2-quality-automation`: Node.js tests, Playwright, fixtures sintéticos, análisis sintáctico, escaneo heurístico de secretos, control de versiones PWA y GitHub Actions para PR. Pendiente de ejecución CI y PR. |
+| Fase 2 — base de calidad | PR abierto | Rama `test/phase-2-quality-automation`, PR #2 abierto. CI parcial validado; Playwright pendiente de runner compatible. |
 | Fase 3 — protección PWA y pruebas | Pendiente | Corregir desajuste de caché y añadir pruebas de instalación/actualización/offline, baselines visuales y más flujos E2E. No cambiar lógica deportiva. |
 | Fase 4 — seguridad del Worker | Pendiente | Revisar OAuth, refresh, rate limiting, XSS, CSP, webhooks y privacidad GPS; cambios incrementales y pruebas. |
 | Fase 5 — D1 y migraciones | Pendiente | Obtener esquema real en solo lectura, definir baseline y migraciones locales/staging; producción solo con aprobación explícita. |
@@ -59,15 +59,15 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 ### 2026-12-01 — Fase 1 integrada
 - PR #1: https://github.com/CarlosGA-92/running-coach/pull/1
 - Squash merge en `main`, commit `c3c65788c86fddc7cdd89e622bc33eb2ee3b6430`.
-- GitHub Actions detectó el commit y activó Pages build/deployment. Resultado pendiente de consulta final.
+- GitHub Actions detectó el commit y activó Pages build/deployment. Run #46637264369 completado con éxito; GitHub reportó la URL publicada. La comprobación HTTP directa desde este entorno no fue posible por limitación de conectividad.
 - No se modificó Cloudflare ni D1.
 
 ### 2026-12-01 — Fase 2 en curso
 - Rama: `test/phase-2-quality-automation`, basada en `main` tras PR #1.
 - Se añadieron tests unitarios, fixture sintético, servidor local de pruebas, Playwright, scripts de sintaxis/PWA/secretos y workflow `quality.yml`.
 - Ningún archivo de lógica funcional, estilos, HTML ni Worker ha sido modificado.
-- E2E y CI pendientes de ejecución real mediante PR.
-- Se detecta estáticamente el desfase PWA v91/v90; se mantiene sin corregir por restricción expresa.
+- CI inicial: sintaxis OK, ESLint OK, 10/10 unit tests OK, escaneo heurístico OK. Se corrigieron errores de test/configuración detectados en iteraciones iniciales. Playwright pendiente: primer intento bloqueado porque ubuntu-latest ya apunta a Ubuntu 26.04, no soportado por Playwright 1.56.1; workflow fijado a ubuntu-24.04. Nueva ejecución pendiente.
+- El checker PWA informa la desalineación v91/v90 entre HTML y precache; no se corrige por restricción expresa.
 
 ## Cómo continuar en otra conversación
 1. Lee `AGENTS.md`.
