@@ -1,41 +1,83 @@
-# Estrategia de pruebas
+# Pruebas y calidad
 
-## Estado actual
-El repositorio auditado no contiene `package.json`, lockfile, suite de tests ni configuración Playwright. No se han ejecutado pruebas funcionales automatizadas en esta fase documental.
+## Requisitos
+- Node.js 22 o superior.
+- npm.
+- Para E2E: Chromium instalado mediante Playwright.
 
-## Estrategia incremental
-### 1. Comprobaciones baratas
-- Validación sintáctica con `node --check` para los archivos JavaScript.
-- Revisión de diffs, búsqueda de secretos y análisis estático ligero.
-- Validación de enlaces y formato de documentación.
+No se requieren credenciales, Cloudflare, D1 ni conexiones reales a Strava o Intervals.icu.
 
-### 2. Pruebas unitarias
-Priorizar funciones puras de `core.js`: fechas, ritmos, cálculos, generación de bloques y transformaciones. Usar fechas fijas y datos sintéticos.
+## Comandos
+```sh
+npm ci
+npm run check:syntax
+npm run lint
+npm run test:unit
+npm run check:pwa
+npm run check:secrets
+npx playwright install chromium
+npm run test:e2e
+```
 
-### 3. Pruebas de integración
-- Estado local y migración de estructuras de datos antiguas.
-- Sincronización, revisiones y conflictos.
-- Worker con D1 local o de staging.
-- Mocks de Strava e Intervals.icu.
-- Webhooks duplicados, reintentos y eventos no soportados.
-- Exportación/importación con fixtures sintéticos.
+`npm test` ejecuta sintaxis, pruebas unitarias y comprobación PWA. `npm ci` instala exactamente el árbol de dependencias de `package-lock.json` (lockfile v3); no ejecutar `npm install` en CI. ESLint, la detección de secretos y E2E se ejecutan como pasos independientes en CI.
 
-### 4. Pruebas end-to-end
-Cubrir calendario, edición de sesiones, registro de actividad, evaluación, peso, gráficas, rutas, favoritos y sincronización. No usar datos de una cuenta real.
+## Análisis estático
 
-### 5. PWA y visual
-- Instalación/actualización y primera apertura offline.
-- Caché consistente entre HTML y service worker.
-- Viewports desktop y móvil.
-- Capturas de referencia solo con datos sintéticos.
-- No cambiar estilos o diseño durante la corrección de infraestructura salvo que sea necesario y esté aprobado.
+ESLint está fijado como dependencia de desarrollo y se aplica a los scripts, tests y configuración de Playwright añadidos en esta fase. No se aplica a `app.js`, `core.js`, `sync.js` ni `worker.js` para evitar que una fase de infraestructura introduzca una limpieza masiva o cambios en la lógica existente.
 
-## Datos de prueba y seguridad
-- Fixtures ficticios; no copiar actividades, perfiles, rutas o identificadores reales.
-- Mockear Strava, Intervals.icu, Cloudflare y Workers AI.
-- No conectar tests a D1 de producción.
-- No registrar tokens, GPS, payloads personales ni credenciales.
-- No exponer secretos en logs o artefactos.
+## Cobertura unitaria actual
+Las pruebas usan Node.js Test Runner y cargan directamente `core.js`, que exporta la lógica de dominio sin DOM. Se cubren:
+- Conversiones de ritmo/velocidad y formatos de tiempo/distancia.
+- Aritmética de fechas y semana.
+- Bloques, repeticiones, duración y distancia.
+- Creación de sesiones y generación de un plan de mantenimiento.
+- Estadísticas de peso con datos sintéticos.
 
-## CI recomendado
-Un workflow de PR con permisos mínimos que ejecute comprobaciones estáticas y tests. Los jobs de PR no reciben secretos. El despliegue y las migraciones quedan fuera de CI de PR y protegidos por aprobaciones independientes.
+Los datos de ejemplo están en `tests/fixtures/synthetic-state.json`; no corresponden a una persona ni a actividades reales.
+
+## Pruebas Playwright
+`playwright.config.cjs` inicia un servidor estático local en el puerto 4173. Las pruebas actuales:
+- Arranque limpio y renderizado de la app.
+- Navegación por Inicio, Calendario, Entrenar, Progreso y Coach.
+- Comprobación de anchura/overflow en móvil (390 × 844).
+- Humo visual en escritorio (1440 × 900) y móvil mediante capturas adjuntas al informe.
+
+No se conectan integraciones externas ni se cargan datos personales. Las capturas son artefactos de diagnóstico, no snapshots pixel-perfect; no hay todavía baseline visual aprobada ni pruebas en un iPhone físico.
+
+## Comprobación PWA
+`scripts/check-pwa-versions.cjs` compara scripts y hojas de estilo locales declarados en `index.html` con los recursos precargados por `sw.js`. Detecta ausencia de recursos y discrepancias en el parámetro `v`.
+
+En el código actual, el HTML referencia `core.js`, `app.js` y `sync.js` con versión `v=91`, mientras el Service Worker precarga `v=90`. El script lo reporta como **aviso informativo**, para que CI pueda seguir proporcionando resultados útiles sin modificar el comportamiento PWA durante esta fase. La corrección y las pruebas de instalación/actualización/offline quedan pendientes de una fase específica.
+
+## Detección heurística de secretos
+`scripts/check-secrets.cjs` inspecciona el historial accesible de Git (todos los commits alcanzables en el checkout) buscando patrones conocidos de tokens, claves privadas y valores asignados a variables de credenciales. Si detecta una coincidencia, falla sin imprimir el contenido; muestra solo commit y archivo.
+
+Es una defensa adicional, no un sustituto de un escáner especializado. Puede producir falsos positivos y no detecta todos los formatos, secretos fragmentados/cifrados ni objetos no alcanzables.
+
+## GitHub Actions
+El workflow `.github/workflows/quality.yml` se ejecuta en Pull Requests hacia `main`:
+1. Checkout con historial completo para el escaneo.
+2. Node.js 22 e instalación de dependencias de desarrollo fijadas en `package.json`.
+3. Sintaxis, tests unitarios, PWA y secretos.
+4. Instalación de Chromium y tests Playwright.
+5. Publicación de informe/capturas como artefactos de 7 días.
+
+Permisos: `contents: read`. No usa secretos, no ejecuta SQL, no contacta con producción y no despliega. El workflow no sustituye la aprobación humana para integrar PRs.
+
+## Publicación GitHub Pages / Jekyll
+`_config.yml` excluye de la publicación los tests, scripts, documentación técnica, dependencias npm, package files, configuraciones de pruebas, `AGENTS.md`, `worker.js`, migraciones y configuración backend. `worker.js` no se carga desde el frontend: el cliente usa la URL remota del Worker configurada por el usuario.
+
+La compilación de Jekyll se ha ejecutado en GitHub Actions y la allowlist comprobó que `_site` contiene solo `index.html`, `style.css`, `core.js`, `app.js`, `sync.js`, `sw.js`, `manifest.webmanifest` e iconos 180/192/512.
+
+## Cómo interpretar resultados
+- **Fallo de sintaxis/unitarios/E2E:** revisar el test y el código implicado; no corregir automáticamente la lógica deportiva fuera de una fase autorizada.
+- **Aviso PWA v91/v90:** problema conocido preexistente. Documentar hasta que se autorice su corrección.
+- **Posible secreto:** no copiar el valor a logs, chat ni issues. Identificar el servicio y archivo/commit de forma segura, detener la publicación y rotar la credencial si es real.
+- **Fallo de instalación/browser:** revisar compatibilidad de Playwright/Chromium y repetir en el mismo runner antes de atribuirlo a la app.
+
+## Límites
+- No se prueba integración real con Strava, Intervals, Cloudflare Worker o D1.
+- No se hacen pruebas de restauración, webhooks ni sincronización cloud en esta fase.
+- No se prueba instalación PWA real en iOS.
+- No se comparan capturas contra un baseline visual previamente aprobado.
+- La ejecución local no se ha podido realizar desde el conector GitHub; los resultados de ejecución autoritativos serán los de GitHub Actions una vez abierto el PR.

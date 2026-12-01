@@ -1,0 +1,28 @@
+{
+  "profile": {
+    "age": 30,
+    "heightCm": 175,
+    "weightKg": 70,
+    "level": "Principiante",
+    "easyPace": 420,
+    "continuousMin": 15,
+    "weeklySessions": 3
+  },
+  "goal": {
+    "id": "synthetic-goal-01",
+    "title": "Objetivo ficticio de 5 km",
+    "kind": "finish",
+    "distanceKm": 5,
+    "date": "2030-10-20",
+    "status": "active"
+  },
+  "weights": [
+    { "date": "2030-01-01", "kg": 70 },
+    { "date": "2030-02-01", "kg": 69.5 },
+    { "date": "2030-03-01", "kg": 69 }
+  ],
+  "runs": [
+    { "id": "synthetic-run-01", "date": "2030-02-10", "distanceM": 3000, "durationS": 1500 },
+    { "id": "synthetic-run-02", "date": "2030-02-18", "distanceM": 5000, "durationS": 2700 }
+  ]
+}

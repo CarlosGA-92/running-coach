@@ -1,0 +1,20 @@
+{
+  "name": "running-coach",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Calidad y pruebas locales para Running Coach",
+  "scripts": {
+    "check:syntax": "node scripts/check-syntax.cjs",
+    "check:secrets": "node scripts/check-secrets.cjs",
+    "check:pwa": "node scripts/check-pwa-versions.cjs",
+    "test:unit": "node --test tests/unit/*.test.cjs",
+    "test:e2e": "playwright test",
+    "test": "npm run check:syntax && npm run test:unit && npm run check:pwa",
+    "lint": "eslint scripts tests playwright.config.cjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "@eslint/js": "9.39.1",
+    "eslint": "9.39.1"
+  }
+}

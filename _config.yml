@@ -1,0 +1,25 @@
+# Publicación de GitHub Pages: solo recursos necesarios para la PWA.
+exclude:
+  - .github/
+  - .gitignore
+  - AGENTS.md
+  - README.md
+  - GUIA.md
+  - INSTRUCCIONES.txt
+  - docs/
+  - tests/
+  - scripts/
+  - node_modules/
+  - package.json
+  - package-lock.json
+  - eslint.config.cjs
+  - playwright.config.cjs
+  - worker.js
+  - migrations/
+  - database/
+  - backend/
+  - wrangler.toml
+  - wrangler.json
+  - wrangler.jsonc
+  - "*.log"
+  - "*.sql"
