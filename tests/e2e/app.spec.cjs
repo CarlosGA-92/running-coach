@@ -30,6 +30,37 @@ test('flujo principal de navegación en escritorio', async ({ page }) => {
   }
 });
 
+test('CSP propuesta permite cargar la app y navegar sin violaciones', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__cspViolations = [];
+    document.addEventListener('securitypolicyviolation', event => {
+      window.__cspViolations.push(event.violatedDirective + ':' + event.blockedURI);
+    });
+  });
+  await page.goto('/');
+  await page.locator('#app nav').getByRole('button', { name: /Calendario/ }).click();
+  await expect(page.locator('#app nav').getByRole('button', { name: /Calendario/ })).toHaveClass(/on/);
+  const violations = await page.evaluate(() => window.__cspViolations);
+  expect(violations).toEqual([]);
+});
+
+test('payload HTML sintético en el estado no crea elementos ejecutables', async ({ page }) => {
+  await page.goto('/');
+  const payload = '\"><img src=x onerror=window.__rcaXss=1>';
+  await page.evaluate(value => {
+    const state = JSON.parse(localStorage.getItem('rca_state_v1'));
+    state.goal.title = value;
+    state.goals[0].title = value;
+    state.notes = [value];
+    if (state.workouts[0]) state.workouts[0].id = value;
+    localStorage.setItem('rca_state_v1', JSON.stringify(state));
+  }, payload);
+  await page.reload();
+  await expect(page.locator('#app nav')).toBeVisible();
+  await expect(page.locator('#app img[src="x"]')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__rcaXss)).toBeUndefined();
+});
+
 test('la aplicación cabe en viewport móvil', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
