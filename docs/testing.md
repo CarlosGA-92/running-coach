@@ -9,7 +9,7 @@ No se requieren credenciales, Cloudflare, D1 ni conexiones reales a Strava o Int
 
 ## Comandos
 ```sh
-npm install
+npm ci
 npm run check:syntax
 npm run lint
 npm run test:unit
@@ -19,7 +19,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-`npm test` ejecuta sintaxis, pruebas unitarias y comprobación PWA. ESLint, la detección de secretos y E2E se ejecutan como pasos independientes en CI.
+`npm test` ejecuta sintaxis, pruebas unitarias y comprobación PWA. `npm ci` instala exactamente el árbol de dependencias de `package-lock.json` (lockfile v3); no ejecutar `npm install` en CI. ESLint, la detección de secretos y E2E se ejecutan como pasos independientes en CI.
 
 ## Análisis estático
 
@@ -63,6 +63,11 @@ El workflow `.github/workflows/quality.yml` se ejecuta en Pull Requests hacia `m
 5. Publicación de informe/capturas como artefactos de 7 días.
 
 Permisos: `contents: read`. No usa secretos, no ejecuta SQL, no contacta con producción y no despliega. El workflow no sustituye la aprobación humana para integrar PRs.
+
+## Publicación GitHub Pages / Jekyll
+`_config.yml` excluye de la publicación los tests, scripts, documentación técnica, dependencias npm, package files, configuraciones de pruebas, `AGENTS.md`, `worker.js`, migraciones y configuración backend. `worker.js` no se carga desde el frontend: el cliente usa la URL remota del Worker configurada por el usuario.
+
+La compilación de Jekyll se ha ejecutado en GitHub Actions y la allowlist comprobó que `_site` contiene solo `index.html`, `style.css`, `core.js`, `app.js`, `sync.js`, `sw.js`, `manifest.webmanifest` e iconos 180/192/512.
 
 ## Cómo interpretar resultados
 - **Fallo de sintaxis/unitarios/E2E:** revisar el test y el código implicado; no corregir automáticamente la lógica deportiva fuera de una fase autorizada.
