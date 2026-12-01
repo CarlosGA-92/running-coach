@@ -13,7 +13,9 @@ module.exports = [
         __dirname: 'readonly',
         URL: 'readonly',
         setTimeout: 'readonly',
-        globalThis: 'readonly'
+        globalThis: 'readonly',
+        document: 'readonly',
+        localStorage: 'readonly'
       }
     },
     rules: js.configs.recommended.rules
