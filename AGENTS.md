@@ -91,3 +91,11 @@ La autorización para una fase no implica autorización para ninguna de estas ac
 - Los tests de actualización/offline deben usar el servidor local de pruebas, datos sintéticos y endpoints de simulación. No conectar Strava, Intervals.icu, Worker ni D1 reales.
 - Los baselines visuales solo se actualizan de forma deliberada; no regenerarlos automáticamente en CI de validación.
 - La validación en Chromium no sustituye la comprobación física de instalación y actualización en Safari/iOS.
+
+
+## Seguridad del Worker (Fase 4)
+- Los tests del Worker deben cargarlo en un contexto Node aislado con `fetch`, D1 y Workers AI simulados. Nunca permitir llamadas reales a Strava, Intervals.icu, Cloudflare o D1.
+- No modificar ni desplegar `worker.js` hasta comparar su SHA-256 con el script actualmente desplegado en Cloudflare y documentar recuperación/rollback.
+- Mantener contratos de `/state`, `/api`, OAuth, rutas GPS, `/intervals/*` y `/coach` hasta validar qué versiones de cliente los consumen.
+- No introducir CSP restrictiva en producción sin inventario de scripts/estilos inline y pruebas de compatibilidad; empezar en Report-Only.
+- Priorizar autorización de endpoints, OAuth state, protección de tokens, validación de webhook, XSS y límites de abuso. No añadir infraestructura de pago o compleja sin evidencia.
