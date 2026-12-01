@@ -641,53 +641,129 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
     }
 
     if (url.pathname === '/auth') {
+      if (req.method !== 'GET') return json({ error: 'Metodo no permitido.' }, 405);
+      if (!env.STRAVA_CLIENT_ID || !env.STRAVA_CLIENT_SECRET || !env.APP_ORIGIN)
+        return json({ error: 'Configuración OAuth incompleta.' }, 503);
+      const ip = req.headers.get('CF-Connecting-IP') || 'oauth-client';
+      if (!await rate('oauth:' + ip, 10)) return limited();
       const ret = url.searchParams.get('return') || '';
-      if (ret !== 'manual') {   // «manual» = mostrar un código para pegar en la app
-        let origin; try { origin = new URL(ret).origin; } catch (e) { return new Response('return no válido', { status: 400 }); }
-        if (origin !== env.APP_ORIGIN) return new Response('Origen no permitido', { status: 403 });
+      if (ret !== 'manual') {
+        let target;
+        try { target = new URL(ret); } catch (_) { return json({ error: 'return no válido' }, 400); }
+        if (target.origin !== new URL(env.APP_ORIGIN).origin || target.protocol !== new URL(env.APP_ORIGIN).protocol)
+          return json({ error: 'Origen no permitido' }, 403);
       }
+      let state;
+      try { state = await makeOAuthState(env, ret); }
+      catch (_) { return json({ error: 'No se pudo iniciar OAuth.' }, 503); }
       const q = new URLSearchParams({
         client_id: env.STRAVA_CLIENT_ID, response_type: 'code', approval_prompt: 'auto',
-        scope: 'read,activity:read_all', redirect_uri: url.origin + '/callback', state: ret,
+        scope: 'read,activity:read_all', redirect_uri: url.origin + '/callback', state
       });
-      return Response.redirect('https://www.strava.com/oauth/authorize?' + q, 302);
+      return new Response(null, {
+        status: 302,
+        headers: { ...SECURITY_HEADERS, Location: 'https://www.strava.com/oauth/authorize?' + q.toString() }
+      });
     }
 
     if (url.pathname === '/callback') {
-      const code = url.searchParams.get('code'), ret = url.searchParams.get('state') || '';
-      const manual = ret === 'manual';
-      if (!manual) {
-        let origin; try { origin = new URL(ret).origin; } catch (e) { return new Response('state no válido', { status: 400 }); }
-        if (origin !== env.APP_ORIGIN) return new Response('Origen no permitido', { status: 403 });
+      if (req.method !== 'GET') return json({ error: 'Metodo no permitido.' }, 405);
+      const state = await verifyOAuthState(env, url.searchParams.get('state') || '');
+      if (!state) return json({ error: 'Estado OAuth inválido o caducado. Inicia de nuevo la autorización.' }, 400);
+      const code = url.searchParams.get('code');
+      if (!code) {
+        if (state.manual) {
+          return new Response('Autorización cancelada. Puedes cerrar esta pestaña.', {
+            status: 200, headers: { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' }
+          });
+        }
+        return new Response(null, { status: 302, headers: { ...SECURITY_HEADERS, Location: state.returnTo } });
       }
-      if (!code) return manual ? new Response('Autorización cancelada. Puedes cerrar esta pestaña.', { status: 200 }) : Response.redirect(ret, 302);   // el usuario canceló
-      const r = await fetch('https://www.strava.com/oauth/token', {
-        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_id: env.STRAVA_CLIENT_ID, client_secret: env.STRAVA_CLIENT_SECRET, code, grant_type: 'authorization_code' }),
-      });
-      if (!r.ok) return new Response('Strava rechazó el código (' + r.status + ')', { status: 502 });
-      const t = await r.json();
-      const pack = b64url(JSON.stringify({ access_token: t.access_token, refresh_token: t.refresh_token, expires_at: t.expires_at }));
-      if (manual) {
-        const page = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Código de Strava</title>
-<body style="font:16px -apple-system,sans-serif;padding:20px;max-width:560px;margin:auto">
-<h2>Strava autorizado ✔</h2><p>Copia este código, vuelve a la app y pégalo en Ajustes → Strava. Es privado: no lo compartas.</p>
-<textarea id="c" readonly style="width:100%;height:150px;font-size:14px">${pack}</textarea>
-<p><button style="font-size:18px;padding:10px 18px" onclick="c.select();c.setSelectionRange(0,99999);navigator.clipboard&&navigator.clipboard.writeText(c.value);this.textContent='Copiado ✔'">Copiar código</button></p></body>`;
-        return new Response(page, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+      if (!env.STRAVA_CLIENT_ID || !env.STRAVA_CLIENT_SECRET)
+        return json({ error: 'Configuración OAuth incompleta.' }, 503);
+      let tokenResponse;
+      try {
+        tokenResponse = await fetch('https://www.strava.com/oauth/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            client_id: env.STRAVA_CLIENT_ID, client_secret: env.STRAVA_CLIENT_SECRET,
+            code, grant_type: 'authorization_code'
+          }),
+          signal: AbortSignal.timeout(15000)
+        });
+      } catch (_) {
+        return json({ error: 'No se pudo contactar con Strava.' }, 502);
       }
-      return Response.redirect(ret + '#strava=' + pack, 302);
+      if (!tokenResponse.ok) return json({ error: 'Strava rechazó el código.' }, 502);
+      const tokens = await tokenResponse.json().catch(() => null);
+      if (!tokens || typeof tokens.access_token !== 'string' || typeof tokens.refresh_token !== 'string' ||
+          !Number.isFinite(Number(tokens.expires_at)))
+        return json({ error: 'Strava devolvió una respuesta OAuth incompleta.' }, 502);
+      const pack = b64url(JSON.stringify({
+        access_token: tokens.access_token, refresh_token: tokens.refresh_token,
+        expires_at: Number(tokens.expires_at)
+      }));
+      if (state.manual) {
+        const nonce = bytesToB64url(crypto.getRandomValues(new Uint8Array(16)));
+        const page = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Código de Strava</title>' +
+          '<body style="font:16px -apple-system,sans-serif;padding:20px;max-width:560px;margin:auto">' +
+          '<h2>Strava autorizado ✔</h2><p>Copia este código, vuelve a la app y pégalo en Ajustes → Strava. Es privado: no lo compartas.</p>' +
+          '<textarea id="c" readonly style="width:100%;height:150px;font-size:14px">' + pack + '</textarea>' +
+          '<p><button id="copy" type="button" style="font-size:18px;padding:10px 18px">Copiar código</button></p>' +
+          '<script nonce="' + nonce + '">const field=document.getElementById("c");const button=document.getElementById("copy");button.addEventListener("click",async()=>{field.select();field.setSelectionRange(0,99999);try{await navigator.clipboard.writeText(field.value);button.textContent="Copiado ✔";}catch(_){button.textContent="Selecciona y copia el código";}});</script></body>';
+        return new Response(page, {
+          status: 200,
+          headers: {
+            ...SECURITY_HEADERS,
+            'Content-Type': 'text/html; charset=utf-8',
+            'Content-Security-Policy': "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"
+          }
+        });
+      }
+      const target = new URL(state.returnTo);
+      target.hash = 'strava=' + pack;
+      return new Response(null, { status: 302, headers: { ...SECURITY_HEADERS, Location: target.toString() } });
     }
 
-    if (url.pathname === '/refresh' && req.method === 'POST') {
-      let body; try { body = await req.json(); } catch (e) { return json({ error: 'json' }, 400); }
-      const r = await fetch('https://www.strava.com/oauth/token', {
-        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_id: env.STRAVA_CLIENT_ID, client_secret: env.STRAVA_CLIENT_SECRET, grant_type: 'refresh_token', refresh_token: String(body.refresh_token || '') }),
+    if (url.pathname === '/refresh') {
+      if (req.method !== 'POST') return json({ error: 'Metodo no permitido.' }, 405);
+      if (req.headers.get('Origin') !== env.APP_ORIGIN) return json({ error: 'Origen no permitido.' }, 403);
+      if (!env.STRAVA_CLIENT_ID || !env.STRAVA_CLIENT_SECRET) return json({ error: 'Configuración OAuth incompleta.' }, 503);
+      const declaredLength = Number(req.headers.get('Content-Length') || 0);
+      if (declaredLength > 4096) return json({ error: 'Solicitud demasiado grande.' }, 413);
+      let raw;
+      try { raw = await req.text(); } catch (_) { return json({ error: 'json' }, 400); }
+      if (raw.length > 4096) return json({ error: 'Solicitud demasiado grande.' }, 413);
+      let body;
+      try { body = JSON.parse(raw); } catch (_) { return json({ error: 'json' }, 400); }
+      const refreshToken = body && body.refresh_token;
+      if (typeof refreshToken !== 'string' || refreshToken.length < 10 || refreshToken.length > 512 ||
+          /[^\x21-\x7E]/.test(refreshToken))
+        return json({ error: 'refresh_token no válido.' }, 400);
+      if (!await rate('refresh:' + String(env.ALLOWED_STRAVA_ATHLETE_ID || 'app'), 20)) return limited();
+      let response;
+      try {
+        response = await fetch('https://www.strava.com/oauth/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            client_id: env.STRAVA_CLIENT_ID, client_secret: env.STRAVA_CLIENT_SECRET,
+            grant_type: 'refresh_token', refresh_token: refreshToken
+          }),
+          signal: AbortSignal.timeout(15000)
+        });
+      } catch (_) { return json({ error: 'refresh' }, 502); }
+      if (!response.ok) return json({ error: 'refresh' }, response.status);
+      const tokens = await response.json().catch(() => null);
+      if (!tokens || typeof tokens.access_token !== 'string' || typeof tokens.refresh_token !== 'string' ||
+          !Number.isFinite(Number(tokens.expires_at)))
+        return json({ error: 'Respuesta de renovación incompleta.' }, 502);
+      return json({
+        access_token: tokens.access_token,
+        refresh_token: tokens.refresh_token,
+        expires_at: Number(tokens.expires_at)
       });
-      if (!r.ok) return json({ error: 'refresh' }, r.status);
-      const t = await r.json();
-      return json({ access_token: t.access_token, refresh_token: t.refresh_token, expires_at: t.expires_at });
     }
 
     // V10.1: permitir los streams GPS de una actividad concreta sin abrir
