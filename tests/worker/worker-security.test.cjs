@@ -249,7 +249,7 @@ test('webhook de borrado elimina solo tras confirmar 404 en Strava y conserva el
   const cryptoKey = await globalThis.crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['encrypt']);
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
   const encrypted = new Uint8Array(await globalThis.crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv }, cryptoKey, new TextEncoder().encode('synthetic-v4-refresh-token')
+    { name: 'AES-GCM', iv }, cryptoKey, new globalThis.TextEncoder().encode('synthetic-v4-refresh-token')
   ));
   let refreshCipher = Buffer.from(iv).toString('base64') + '.' + Buffer.from(encrypted).toString('base64');
   let state = {
