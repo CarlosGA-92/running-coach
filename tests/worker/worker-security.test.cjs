@@ -179,9 +179,9 @@ test('refresh rechaza origen cruzado y token malformado antes de contactar con S
 });
 
 test('limita el tamaño real del body aunque no exista Content-Length', async () => {
-  const stream = new ReadableStream({
+  const stream = new globalThis.ReadableStream({
     start(controller) {
-      controller.enqueue(new TextEncoder().encode('x'.repeat(5000)));
+      controller.enqueue(new globalThis.TextEncoder().encode('x'.repeat(5000)));
       controller.close();
     }
   });
