@@ -9,8 +9,9 @@ const patterns = [
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/
 ];
 
-// Git patch history covers both added and later-deleted lines without printing their contents.
-const result = spawnSync('git', ['log', '--all', '--format=COMMIT%x20%H', '--no-ext-diff', '--unified=0', '--', '.'], {
+// Scan the complete ancestry of the checked-out revision, including deleted lines,
+// but not unrelated remote branches fetched by Actions for other open Pull Requests.
+const result = spawnSync('git', ['log', 'HEAD', '--format=COMMIT%x20%H', '--no-ext-diff', '--unified=0', '--', '.'], {
   encoding: 'utf8',
   maxBuffer: 50 * 1024 * 1024
 });

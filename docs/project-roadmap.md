@@ -30,7 +30,7 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 2. Node.js Test Runner para pruebas unitarias sin framework adicional.
 3. Playwright fijado como dependencia de desarrollo para E2E y capturas visuales de humo.
 4. GitHub Actions solo para PR, con `contents: read`, sin secretos, sin SQL y sin despliegues.
-5. Escaneo heurístico del historial completo alcanzable en checkout; nunca imprimir valores detectados.
+5. Escaneo heurístico de toda la ascendencia de la revisión comprobada (incluidas líneas eliminadas), sin mezclar ramas remotas ajenas; nunca imprimir valores detectados.
 6. Comprobación PWA bloqueante: el SHA `site.github.build_revision` de Jekyll identifica automáticamente cada versión publicada; sin contador manual.
 7. `package-lock.json` generado por `npm install --package-lock-only` en GitHub Actions (Node 22), recuperado del artefacto temporal e incorporado al repositorio. CI usa `npm ci --ignore-scripts --no-audit --no-fund`.
 8. No se dispone de ejecución de navegador/Node local desde el conector GitHub; los resultados reales de ejecución deben proceder de GitHub Actions.
@@ -135,3 +135,21 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - Preview aislado de 10 archivos generado con SHA `23a49411974f5ef1b071b3b89b495fc9b3dc66e1`; artefacto disponible siete días. No se publicó ni modificó Pages/Worker.
 - PR #3 queda listo para integración autorizada. Tras merge, comprobar build/deploy de GitHub Pages y contenido servido de `index.html`/`sw.js` antes de pedir la validación en iPhone.
 - Fase 4: iniciar rama independiente tras integrar Fase 3. No desplegar Worker; antes de cualquier despliegue backend se exige comprobar paridad exacta del código desplegado en Cloudflare con `worker.js` y validar recuperación/rollback.
+
+### 2026-12-01 — Preparación de auditoría Cloudflare read-only
+- Rama independiente: security/cloudflare-readonly-audit. No integra PR #4 ni modifica main.
+- Preparados workflow manual (workflow_dispatch, sin pull_request/push/schedule), entorno protegido cloudflare-readonly-audit, permiso GitHub contents:read y runner efímero.
+- El job solo se ejecuta desde la rama de auditoría y fija la revisión de PR #4 que compara. No concede token a workflows de PR.
+- Script Python consulta Workers conocidos, código remoto, deployments/versions, compatibility date/flags y nombres/tipos de bindings. El código remoto solo se mantiene en memoria para SHA-256 y comparación; no se guarda en archivos, artefactos ni logs.
+- El resumen público omite código, IDs de recursos, valores de variables, secretos, D1 y datos deportivos.
+- Token Cloudflare pendiente: Account / Workers Scripts / Read, limitado a la cuenta. Se almacenará manualmente como secreto del entorno; Account ID como variable del entorno.
+- Entorno GitHub y secret aún no creados. No se ha conectado con Cloudflare, no se han consultado datos de producción, no se han cambiado permisos ni se ha ejecutado el workflow.
+- PR de preparación pendiente de revisión; no integrar hasta revisar la protección y la lógica del workflow.
+
+
+- Ajuste de mínimo privilegio: el auditor ya no enumera el inventario completo de Workers. Consulta directamente solo cool-base-171a y running-coach-mcp, para permitir token granular por Worker.
+- Permisos Cloudflare recomendados según el modelo granular vigente: Content Read-Only + Metadata Read-Only, limitados a esos Workers individuales. No se usa un permiso amplio de cuenta ni se concede D1/KV/Routes.
+- La ejecución sigue pendiente de revisión e integración aprobada del PR de preparación; no se ha creado token ni se ha consultado Cloudflare.
+
+
+- Condición de ejecución reforzada antes de integrar: workflow_dispatch exclusivamente y job solo cuando github.ref sea refs/heads/main. El entorno protegido debe permitir únicamente main; las ramas de desarrollo quedan excluidas del acceso al secreto.

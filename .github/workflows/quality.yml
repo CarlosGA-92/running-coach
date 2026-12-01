@@ -33,6 +33,9 @@ jobs:
       - name: JavaScript syntax
         run: npm run check:syntax
 
+      - name: Cloudflare audit script syntax (no credentials)
+        run: python3 -c "import ast, pathlib; ast.parse(pathlib.Path('scripts/cloudflare_readonly_audit.py').read_text(encoding='utf-8'))"
+
       - name: ESLint on test and automation code
         run: npm run lint
 
