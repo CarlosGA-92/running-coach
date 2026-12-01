@@ -16,10 +16,10 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 ## Estado de fases
 | Fase | Estado | Alcance / resultado |
 |---|---|---|
-| Auditoría inicial | Completada | Inspección estática de arquitectura, cliente, Worker, PWA, D1 inferida, GitHub y despliegue Pages. Sin cambios productivos. |
-| Fase 1 — documentación y gobierno | PR abierto | Documentación y reglas creadas en la rama `docs/phase-1-project-foundation`; PR #1 abierto para revisión. Pendiente de integración aprobada. |
-| Fase 2 — base de calidad | Pendiente | Añadir validación sintáctica, tests unitarios mínimos y CI de PR sin secretos. No tocar producción. |
-| Fase 3 — protección PWA y pruebas | Pendiente | Resolver desajuste de caché con pruebas offline/update; añadir E2E y visuales sintéticos. Evitar cambios de diseño. |
+| Auditoría inicial | Completada | Inspección estática de arquitectura, cliente, Worker, PWA, D1 inferida, GitHub y Pages. |
+| Fase 1 — documentación y gobierno | Integrada | PR #1 integrado mediante squash en `main` (commit `c3c6578`). Documentación y reglas de gobierno publicadas. |
+| Fase 2 — base de calidad | En curso | Rama `test/phase-2-quality-automation`: Node.js tests, Playwright, fixtures sintéticos, análisis sintáctico, escaneo heurístico de secretos, control de versiones PWA y GitHub Actions para PR. Pendiente de ejecución CI y PR. |
+| Fase 3 — protección PWA y pruebas | Pendiente | Corregir desajuste de caché y añadir pruebas de instalación/actualización/offline, baselines visuales y más flujos E2E. No cambiar lógica deportiva. |
 | Fase 4 — seguridad del Worker | Pendiente | Revisar OAuth, refresh, rate limiting, XSS, CSP, webhooks y privacidad GPS; cambios incrementales y pruebas. |
 | Fase 5 — D1 y migraciones | Pendiente | Obtener esquema real en solo lectura, definir baseline y migraciones locales/staging; producción solo con aprobación explícita. |
 | Fase 6 — despliegue controlado | Pendiente | Pipeline Pages/Worker con staging y aprobación manual para producción; sin despliegue automático no aprobado. |
@@ -27,29 +27,28 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 
 ## Decisiones técnicas adoptadas
 1. Mantener la arquitectura simple: GitHub Pages + Worker + D1; no introducir servicios adicionales sin necesidad.
-2. GitHub Actions es el candidato para CI y control de despliegue, pero aún no se ha añadido ningún workflow.
-3. Validación de PR sin secretos y con permisos mínimos.
-4. Producción separada de pruebas/staging; D1 de producción nunca en CI.
-5. Migraciones versionadas, aditivas y probadas en local/staging.
-6. No automatizar el despliegue productivo sin aprobación manual.
-7. Mantener la app y su diseño sin cambios durante las fases documentales/infraestructura salvo correcciones autorizadas.
-8. Datos sintéticos únicamente en el repositorio público.
-9. No se dispone de conexión directa a Cloudflare desde las herramientas actuales; no afirmar estado del Worker desplegado.
+2. Node.js Test Runner para pruebas unitarias sin framework adicional.
+3. Playwright fijado como dependencia de desarrollo para E2E y capturas visuales de humo.
+4. GitHub Actions solo para PR, con `contents: read`, sin secretos, sin SQL y sin despliegues.
+5. Escaneo heurístico del historial completo alcanzable en checkout; nunca imprimir valores detectados.
+6. Comprobación PWA informativa durante la fase 2: detecta desajustes pero no modifica archivos ni hace fallar CI por el problema conocido.
+7. No se incluye package-lock porque no ha sido posible generarlo y validarlo con npm en el entorno de herramientas; CI usa versión exacta fijada en package.json y npm install. Añadir lockfile reproducible en una fase de entorno local/CI si se puede generar y comprobar.
+8. No se dispone de ejecución de navegador/Node local desde el conector GitHub; los resultados reales de ejecución deben proceder de GitHub Actions.
+9. Producción, Cloudflare y D1 permanecen fuera del alcance.
 
-## Hallazgos técnicos que guían el trabajo
-- No había README, AGENTS, package.json, lockfile, tests, migrations SQL ni config Wrangler en el árbol auditado.
-- Pages tuvo un despliegue automático de GitHub asociado a `main`; el workflow gestionado por GitHub no está versionado en el repo.
-- El HTML carga scripts con query v91 y el service worker precarga v90; revisar el flujo offline/actualización.
-- Tablas D1 y columnas documentadas en `database.md` son inferidas del SQL del Worker, no un esquema verificado.
+## Hallazgos técnicos conocidos
+- El HTML carga `core.js`, `app.js` y `sync.js` con `v=91`; el Service Worker precarga `v=90`. El script de comprobación debe detectarlo.
+- El service worker usa estrategia network-first y limpia caches anteriores al activar. No se corrige en Fase 2.
+- El esquema D1 documentado sigue siendo inferido del SQL del Worker, no un esquema verificado.
 - No se pudo comparar el Worker de producción con el código del repositorio.
 - Riesgos pendientes de seguridad: refresh endpoint, XSS/interpolaciones, CSP/headers, rate limiting y nonce OAuth.
-- Revisión heurística de revisiones históricas de archivos principales no encontró patrones conocidos de secretos; no equivale a un escaneo especializado exhaustivo.
 
 ## Tareas futuras prioritarias
-- [ ] Revisar este PR y decidir si se integra en `main`.
-- [ ] Crear CI mínimo de PR: `node --check`, tests y escaneo de secretos; permisos mínimos y sin secretos.
-- [ ] Resolver el versionado de assets/service worker con test de instalación y actualización offline.
-- [ ] Añadir tests unitarios para `core.js` y fixtures sintéticos.
+- [ ] Obtener resultados de GitHub Actions del PR #2 y corregir solo problemas de tests/configuración dentro del alcance.
+- [ ] Documentar errores funcionales existentes sin modificar lógica deportiva.
+- [ ] Generar y validar package-lock si el entorno CI permite hacerlo de forma reproducible.
+- [ ] Resolver en Fase 3 el versionado de recursos PWA, instalación/actualización/offline y snapshots visuales.
+- [ ] Ampliar E2E a edición de sesión, registro de actividad, evaluación, peso y export/import con fixtures sintéticos.
 - [ ] Revisar endpoints sensibles del Worker y los puntos de inserción HTML.
 - [ ] Obtener esquema D1 real mediante acceso de solo lectura autorizado.
 - [ ] Definir baseline/migraciones sin alterar datos existentes.
@@ -57,17 +56,22 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - [ ] Verificar opciones de backup sin coste antes de proponer servicios adicionales.
 
 ## Registro de actividad
-### 2026-12-01 — Fase 1
-- Rama de trabajo prevista: `docs/phase-1-project-foundation`.
-- Base: `main` en el commit existente al inicio de la fase.
-- Alcance: documentación y gobierno únicamente.
-- Prohibido en esta fase: merge, Cloudflare, D1, despliegues y cambios de permisos.
-- Revisión histórica: se inspeccionaron 27 commits visibles y versiones de worker.js, app.js, sync.js, GUIA.md e INSTRUCCIONES.txt mediante patrones heurísticos; no se detectaron coincidencias. Alcance y limitaciones en `security.md`.
-- PR creado: https://github.com/CarlosGA-92/running-coach/pull/1. La fase documental está presentada; la integración sigue pendiente de aprobación explícita.
+### 2026-12-01 — Fase 1 integrada
+- PR #1: https://github.com/CarlosGA-92/running-coach/pull/1
+- Squash merge en `main`, commit `c3c65788c86fddc7cdd89e622bc33eb2ee3b6430`.
+- GitHub Actions detectó el commit y activó Pages build/deployment. Resultado pendiente de consulta final.
+- No se modificó Cloudflare ni D1.
+
+### 2026-12-01 — Fase 2 en curso
+- Rama: `test/phase-2-quality-automation`, basada en `main` tras PR #1.
+- Se añadieron tests unitarios, fixture sintético, servidor local de pruebas, Playwright, scripts de sintaxis/PWA/secretos y workflow `quality.yml`.
+- Ningún archivo de lógica funcional, estilos, HTML ni Worker ha sido modificado.
+- E2E y CI pendientes de ejecución real mediante PR.
+- Se detecta estáticamente el desfase PWA v91/v90; se mantiene sin corregir por restricción expresa.
 
 ## Cómo continuar en otra conversación
 1. Lee `AGENTS.md`.
 2. Lee este documento completo.
-3. Comprueba el estado del PR y la rama antes de editar.
+3. Comprueba el estado del PR y los workflows antes de editar.
 4. Retoma la primera tarea pendiente, sin repetir fases completadas ni asumir que producción ha cambiado.
 5. Pide aprobación solo para las acciones reservadas.

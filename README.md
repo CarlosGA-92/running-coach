@@ -28,22 +28,32 @@ Consulta [funcionalidades y arquitectura](docs/application-features.md) y [arqui
 ## Uso
 Abre la aplicación publicada en el navegador compatible y, si lo deseas, instálala como aplicación web. La guía de usuario explica las funciones generales y las copias de seguridad. Las integraciones externas requieren una configuración previa del propietario en sus respectivas plataformas; no compartas credenciales en el repositorio ni en conversaciones.
 
-## Desarrollo
-El proyecto es JavaScript sin un sistema de paquetes npm en el estado actual del repositorio. No hay todavía un conjunto de pruebas automatizadas ni una configuración reproducible de desarrollo local. La incorporación de esas capacidades está planificada y debe preservar la app existente.
+## Desarrollo y pruebas
+Requisitos: Node.js 22 o superior y npm. No se requiere Cloudflare, D1, Strava ni credenciales para ejecutar las comprobaciones locales.
 
-Validación sintáctica básica (si Node.js está disponible):
 ```sh
-node --check core.js
-node --check app.js
-node --check sync.js
-node --check worker.js
-node --check sw.js
+npm install
+npm run check:syntax
+npm run test:unit
+npm run check:pwa
+npm run check:secrets
+npx playwright install chromium
+npm run test:e2e
 ```
 
-No ejecutes estos comandos contra credenciales ni datos reales. Para trabajo técnico, lee primero [AGENTS.md](AGENTS.md).
+- `check:syntax`: analiza sintácticamente los JavaScript de cliente y Worker.
+- `test:unit`: ejecuta pruebas Node.js sobre lógica pura de `core.js`.
+- `check:pwa`: comprueba que los scripts y estilos locales declarados en HTML estén en el precache del Service Worker y que sus versiones coincidan. Actualmente puede emitir un aviso por el desajuste histórico v91/v90; no cambia los recursos.
+- `check:secrets`: escanea heurísticamente el historial Git accesible. No imprime valores; ante una coincidencia, detiene el proceso.
+- `test:e2e`: ejecuta Playwright sobre un servidor estático local y toma capturas de escritorio/móvil. Son pruebas visuales de humo, no comparación pixel a pixel con snapshots aprobados.
+
+Para ejecutar todas las comprobaciones básicas: `npm test`. La suite E2E se ejecuta por separado mediante `npm run test:e2e`.
+
+## CI
+El workflow `.github/workflows/quality.yml` valida Pull Requests dirigidos a `main`. Tiene permisos de solo lectura, no recibe secretos y no despliega. Comprueba sintaxis, tests unitarios, consistencia PWA, secretos en historial y Playwright en Chromium. Los informes/capturas se conservan como artefactos durante 7 días.
 
 ## Seguridad y privacidad
 Este repositorio es público. No añadas datos personales, entrenamientos reales, peso, rutas GPS, coordenadas, tokens, secretos, dumps ni exports. Usa datos sintéticos en ejemplos y pruebas. Consulta [seguridad](docs/security.md), [base de datos](docs/database.md) y [copias de seguridad](docs/backup-and-restore.md).
 
 ## Gobernanza de cambios
-Trabaja en ramas y Pull Requests. No integres en `main`, despliegues en producción, modifiques D1 de producción, cambies permisos, ejecutes acciones destructivas ni generes costes sin aprobación explícita.
+Trabaja en ramas y Pull Requests. No integres en `main`, despliegues en producción, modifiques D1 de producción, cambies permisos, ejecutes acciones destructivas ni generes costes sin aprobación explícita. Lee primero [AGENTS.md](AGENTS.md).
