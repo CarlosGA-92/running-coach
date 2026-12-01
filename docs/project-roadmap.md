@@ -171,5 +171,15 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - PR #4 abierto en borrador: https://github.com/CarlosGA-92/running-coach/pull/4. No integrado.
 - Se comprobó el uso real de `stravaFetch()` en `app.js`: además de lista y streams, la PWA solicita perfil de atleta y detalle de actividad. La allowlist del proxy se amplió a esos cuatro recursos; el detalle se comprueba contra el atleta autorizado.
 - Se añadieron tests para streams GPS, rechazo de streams no permitidos y borrado de sesiones en Intervals.icu. Suite Worker: 18 tests simulados.
-- CI actual #46654768321 sobre el head `f4017f2e10b7f51d8d89f1a024ace71b7e57b926` en ejecución. Sintaxis, ESLint y unitarias ya han pasado; Worker tests en ejecución al actualizar este documento.
-- PR #5 es un PR de auditoría inicial separado; no se ha modificado ni cerrado. El trabajo de hardening continúa en PR #4.
+- CI final #46656067481 sobre el head `c49ca4dd9ec095e0aff38316327004cd61fb71ed`: correcto. 10/10 unitarias, 19/19 Worker simuladas, 18/18 Playwright (Chromium 11/11 y WebKit 7/7), checker PWA y secret scan correctos. Preview aislado y reporte Playwright subidos como artefactos.
+- PR #5 de auditoría inicial quedó cerrado sin integrar; no afecta a main. PR #4 es el único PR activo de hardening.
+
+### 2026-12-01 — Resultado final CI de Fase 4
+- PR #4 sigue en borrador y sin integrar: https://github.com/CarlosGA-92/running-coach/pull/4
+- CI #46656067481: correcto. 10/10 unitarias; 19/19 Worker con fetch/D1/OAuth/Strava/AI simulados; 18/18 Playwright, con Chromium 11/11 y WebKit 7/7; syntax, ESLint, PWA checker y secret scan correctos.
+- Artefacto de preview Pages-equivalent (estático, aislado y sin Worker real): https://github.com/CarlosGA-92/running-coach/actions/runs/46656067481/artifacts/15491329596
+- Reporte Playwright: https://github.com/CarlosGA-92/running-coach/actions/runs/46656067481/artifacts/15491459377
+- El preview no es un deployment público. No comparte almacenamiento con la PWA instalada ni usa datos reales.
+- WebKit cubre navegación, CSP/XSS, viewport, arranque limpio, peso y registro manual. Las pruebas específicas de Service Worker/offline y las capturas visuales siguen ejecutándose en Chromium; la validación física en Safari/iPhone continúa pendiente.
+- PR #4 no se ha fusionado; no se ha desplegado ningún Worker ni modificado Cloudflare/D1.
+
