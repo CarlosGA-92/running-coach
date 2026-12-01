@@ -38,6 +38,7 @@ jobs:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
         run: |
           set -euo pipefail
+          printf '::add-mask::%s\n' "$CF_ACCOUNT_ID"
           python3 scripts/cloudflare_readonly_audit.py
 
       - name: Remove temporary Git credentials
