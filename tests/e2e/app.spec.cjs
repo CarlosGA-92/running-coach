@@ -46,7 +46,7 @@ test('CSP propuesta permite cargar la app y navegar sin violaciones', async ({ p
 
 test('payload HTML sintético en el estado no crea elementos ejecutables', async ({ page }) => {
   await page.goto('/');
-  const payload = '\"><img src=x onerror=window.__rcaXss=1>';
+  const payload = '"><img src=x onerror=window.__rcaXss=1>';
   await page.evaluate(value => {
     const state = JSON.parse(localStorage.getItem('rca_state_v1'));
     state.goal.title = value;
