@@ -150,7 +150,7 @@ Workflow #46649454909: **correcto**.
 `npm run test:worker` cubre 17 escenarios sintéticos:
 - OAuth: firma HMAC, retorno same-origin, binding del nonce a cookie HttpOnly/Secure/SameSite=Lax, rechazo de state sin cookie o manipulado y limpieza al completar.
 - Refresh: rechazo de origen/token inválido, contrato de respuesta y límite de body incluso cuando la petición llega como stream sin `Content-Length`.
-- Proxy Strava: origen, bearer, atleta permitido, rutas y parámetros permitidos.
+- Proxy Strava: perfil, lista de actividades, detalle de actividad y streams GPS; origen, bearer, atleta permitido, allowlist de parámetros y rechazo de detalles de otro atleta.
 - Compatibilidad: lectura de estado D1 multidispositivo, biblioteca de rutas, Coach IA y publicación de sesiones Run en Intervals.icu con respuestas simuladas.
 - Rate limit, webhook V4 con D1/token cifrado sintéticos y preflight CORS/cabeceras.
 - Playwright comprueba que la CSP propuesta permite el arranque y navegación y que payloads HTML sintéticos no generan elementos ejecutables.
