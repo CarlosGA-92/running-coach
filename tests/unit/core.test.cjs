@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const C = require('../../core.js');
+const fixture = require('../fixtures/synthetic-state.json');
 
 test('conversión de ritmo y velocidad', () => {
   assert.equal(C.paceFromKmh(10), 360);
@@ -60,19 +61,21 @@ test('generateMaintenance crea sesiones dentro del horizonte solicitado', () => 
   assert.ok(plan.workouts.every(w => w.status === 'planned'));
 });
 
-test('weightStats calcula último valor, extremos y variaciones', () => {
-  const stats = C.weightStats([
-    { date: '2026-01-01', kg: 80 },
-    { date: '2026-01-10', kg: 79 },
-    { date: '2026-02-10', kg: 78 }
-  ], '2026-02-10');
-  assert.equal(stats.current, 78);
-  assert.equal(stats.min, 78);
-  assert.equal(stats.max, 80);
-  assert.equal(stats.change30, -1);
+test('weightStats calcula último valor, extremos y variaciones con fixture sintético', () => {
+  const stats = C.weightStats(fixture.weights, '2030-03-01');
+  assert.equal(stats.current, 69);
+  assert.equal(stats.min, 69);
+  assert.equal(stats.max, 70);
+  assert.equal(stats.change30, -0.5);
   assert.equal(stats.change90, null);
 });
 
 test('weightStats devuelve null cuando no hay registros', () => {
-  assert.equal(C.weightStats([], '2026-02-10'), null);
+  assert.equal(C.weightStats([], '2030-03-01'), null);
+});
+
+test('fixture de ejemplo contiene solo datos sintéticos', () => {
+  assert.match(fixture.goal.id, /^synthetic-/);
+  assert.ok(fixture.runs.every(run => run.id.startsWith('synthetic-')));
+  assert.equal(fixture.profile.weightKg, 70);
 });
