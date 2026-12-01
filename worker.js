@@ -470,6 +470,7 @@ async function v4Handle(req,env,ctx,url,cors){
   const cipher=await v4Enc(env,t.refresh_token);
   await env.DB.prepare('INSERT INTO rc_v4_credentials(athlete_id,refresh_cipher,updated_at) VALUES(?,?,?) ON CONFLICT(athlete_id) DO UPDATE SET refresh_cipher=excluded.refresh_cipher,updated_at=excluded.updated_at')
    .bind(V4_ID(env),cipher,new Date().toISOString()).run();
+  v4AccessCache.delete(V4_ID(env));
   await env.DB.prepare('INSERT INTO rc_v4_devices(device_hash,athlete_id,created_at) VALUES(?,?,?) ON CONFLICT(device_hash) DO UPDATE SET athlete_id=excluded.athlete_id')
    .bind(await v4Hash(body.device_key),V4_ID(env),new Date().toISOString()).run();
   try{await v4EnsureSubscription(env,new URL(req.url).origin+'/webhook/strava');}
