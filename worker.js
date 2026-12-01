@@ -226,7 +226,7 @@ const v4VerifiedAthlete=async (req,env) => {
   if(req.headers.get('Origin')!==env.APP_ORIGIN) return false;
   const bearer=req.headers.get('Authorization') || '';
   if(!/^Bearer [A-Za-z0-9_-]{10,}$/.test(bearer)) return false;
-  const r=await fetch('https://www.strava.com/api/v3/athlete',{headers:{Authorization:bearer},cf:{cacheTtl:0}}).catch(()=>null);
+  const r=await fetch('https://www.strava.com/api/v3/athlete',{headers:{Authorization:bearer},cf:{cacheTtl:0},signal:AbortSignal.timeout(12000)}).catch(()=>null);
   if(!r?.ok) return false;
   const a=await r.json().catch(()=>null);
   return String(a?.id)===V4_ID(env);
@@ -290,7 +290,7 @@ async function v4UpdateState(env,change,activity){
    state.runs=state.runs.filter(r=>String(r.stravaId)!==actId);
    state.extras=state.extras.filter(e=>String(e.stravaId)!==actId);
    // Retain workout planning and notes, but remove the link to the deleted activity.
-   state.workouts.forEach(w=>{if(removedIds.has(w.runId))w.runId=null;});
+   if(Array.isArray(state.workouts))state.workouts.forEach(w=>{if(removedIds.has(w.runId))w.runId=null;});
   }else{
    if(state.runs.some(r=>String(r.stravaId)===actId)||state.extras.some(e=>String(e.stravaId)===actId))return 'duplicate';
    if(['Run','TrailRun','VirtualRun'].includes(activity.sport_type||activity.type))state.runs.push(v4Run(activity));
@@ -403,6 +403,8 @@ async function v4Handle(req,env,ctx,url,cors){
  if(!env.DB)return V4_JSON({error:'Falta DB'},503,hdr);
  if(url.pathname==='/background/refresh'&&req.method==='POST'){
   if(req.headers.get('Origin')!==env.APP_ORIGIN)return V4_JSON({error:'Origen'},403,hdr);
+  if(Number(req.headers.get('Content-Length')||0)>4096)return V4_JSON({error:'Grande'},413,hdr);
+  if(!await allowRate(env,'v4-refresh:'+V4_ID(env),60,60000,3))return V4_JSON({error:'Demasiadas peticiones'},429,{...hdr,'Retry-After':'60'});
   let body;try{body=await req.json()}catch(_){return V4_JSON({error:'JSON'},400,hdr)}
   if(typeof body?.device_key!=='string'||!/^[A-Za-z0-9_-]{40,80}$/.test(body.device_key))return V4_JSON({error:'Clave de dispositivo invalida'},401,hdr);
   const row=await env.DB.prepare('SELECT device_hash FROM rc_v4_devices WHERE device_hash=? AND athlete_id=?').bind(await v4Hash(body.device_key),V4_ID(env)).first();
@@ -414,22 +416,27 @@ async function v4Handle(req,env,ctx,url,cors){
   }catch(e){return V4_JSON({error:'V4 no pudo renovar; reautoriza en Ajustes.'},503,hdr)}
  }
  if(!(await v4VerifiedAthlete(req,env)))return V4_JSON({error:'Strava no autorizado'},401,hdr);
- if(url.pathname==='/background/retry'&&req.method==='POST'){ctx.waitUntil(v4RetryPending(env));return V4_JSON({ok:true,queued:true},200,hdr);}
+ if(url.pathname==='/background/retry'&&req.method==='POST'){
+  if(!await allowRate(env,'v4-retry:'+V4_ID(env),30,60000,6))return V4_JSON({error:'Demasiadas peticiones'},429,{...hdr,'Retry-After':'60'});
+  ctx.waitUntil(v4RetryPending(env));return V4_JSON({ok:true,queued:true},200,hdr);
+ }
  if(url.pathname==='/background/status'&&req.method==='GET'){
   const row=await env.DB.prepare('SELECT updated_at FROM rc_v4_credentials WHERE athlete_id=?').bind(V4_ID(env)).first();
   const pending=await env.DB.prepare("SELECT COUNT(*) AS n FROM rc_v4_events WHERE status IN ('queued','retry')").first();
   return V4_JSON({enabled:!!row,updatedAt:row?.updated_at||null,pending:pending?.n||0,webhookConfigured:!!(await v4Subscription(env))},200,hdr);
  }
  if(url.pathname==='/background/enable'&&req.method==='POST'){
+  if(Number(req.headers.get('Content-Length')||0)>4096)return V4_JSON({error:'Grande'},413,hdr);
+  if(!await allowRate(env,'v4-enable:'+V4_ID(env),30,60000,6))return V4_JSON({error:'Demasiadas peticiones'},429,{...hdr,'Retry-After':'60'});
   if(!env.STRAVA_TOKEN_ENCRYPTION_KEY || !env.STRAVA_WEBHOOK_VERIFY_TOKEN)return V4_JSON({error:'Configura antes los tres secretos de V4'},503,hdr);
   let body;try{body=await req.json()}catch(_){return V4_JSON({error:'JSON'},400,hdr)}
   if(typeof body.device_key!=='string'||!/^[A-Za-z0-9_-]{40,80}$/.test(body.device_key))return V4_JSON({error:'Clave de dispositivo invalida'},400,hdr);
   if(typeof body.refresh_token!=='string'||body.refresh_token.length<10||body.refresh_token.length>512)return V4_JSON({error:'Token invalido'},400,hdr);
   // Confirm refresh token ownership server-side, rather than trusting arbitrary browser input.
-  const r=await fetch('https://www.strava.com/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:env.STRAVA_CLIENT_ID,client_secret:env.STRAVA_CLIENT_SECRET,grant_type:'refresh_token',refresh_token:body.refresh_token})});
+  const r=await fetch('https://www.strava.com/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:env.STRAVA_CLIENT_ID,client_secret:env.STRAVA_CLIENT_SECRET,grant_type:'refresh_token',refresh_token:body.refresh_token}),signal:AbortSignal.timeout(15000)});
   if(!r.ok)return V4_JSON({error:'Strava no acepto la autorizacion'},401,hdr);
   const t=await r.json();
-  const a=await fetch('https://www.strava.com/api/v3/athlete',{headers:{Authorization:'Bearer '+t.access_token}});
+  const a=await fetch('https://www.strava.com/api/v3/athlete',{headers:{Authorization:'Bearer '+t.access_token},signal:AbortSignal.timeout(12000)});
   const person=a.ok?await a.json():null;
   if(String(person?.id)!==V4_ID(env))return V4_JSON({error:'Atleta no coincide'},403,hdr);
   const cipher=await v4Enc(env,t.refresh_token);
@@ -442,6 +449,8 @@ async function v4Handle(req,env,ctx,url,cors){
   return V4_JSON({ok:true,enabled:true},200,hdr);
  }
  if(url.pathname==='/background/disable'&&req.method==='POST'){
+  if(!await allowRate(env,'v4-disable:'+V4_ID(env),30,60000,3))return V4_JSON({error:'Demasiadas peticiones'},429,{...hdr,'Retry-After':'60'});
+  v4AccessCache.delete(V4_ID(env));
   await env.DB.prepare('DELETE FROM rc_v4_credentials WHERE athlete_id=?').bind(V4_ID(env)).run();
   await env.DB.prepare('DELETE FROM rc_v4_devices WHERE athlete_id=?').bind(V4_ID(env)).run();
   return V4_JSON({ok:true,enabled:false},200,hdr);
