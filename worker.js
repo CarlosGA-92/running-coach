@@ -749,7 +749,7 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
         payload=body.ids.map(id=>({external_id:'running-coach-'+id}));
         apiPath=apiBase+'/bulk-delete'; method='PUT';
       }
-      const icu=await fetch(apiPath,{method,headers:apiHeaders,body:JSON.stringify(payload)}).catch(()=>null);
+      const icu=await fetch(apiPath,{method,headers:apiHeaders,body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)}).catch(()=>null);
       if (!icu) return json({error:'No fue posible contactar con Intervals.icu.'},502);
       if (!icu.ok) {
         const msg=icu.status===401||icu.status===403 ? 'Comprueba la clave API y permisos en Intervals.icu.' :
