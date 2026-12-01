@@ -386,6 +386,7 @@ test('Intervals.icu conserva el contrato de publicación de una sesión Run', as
     if (target === 'https://www.strava.com/api/v3/athlete') return jsonResponse({ id: 12345 });
     assert.equal(target, 'https://intervals.icu/api/v1/athlete/i12345/events/bulk?upsert=true');
     assert.equal(init.method, 'POST');
+    assert.ok(init.signal, 'Intervals debe tener timeout');
     assert.match(init.headers.Authorization, /^Basic /);
     sentPayload = JSON.parse(init.body);
     return jsonResponse([{
