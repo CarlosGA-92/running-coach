@@ -388,7 +388,7 @@ async function v4ProcessEvent(env,event){
     else result='ignored'; // Sigue existiendo: no aceptar un borrado falsificado.
    }else throw Error('STRAVA_DELETE_CHECK_'+detail.status);
   }else{
-   if(!detail.ok)throw Error('STRAVA_ACTIVITY_'+detail.status);
+   if(!detail.ok){if(detail.status===401)v4AccessCache.delete(V4_ID(env));throw Error('STRAVA_ACTIVITY_'+detail.status);}
    const activity=await detail.json();
    if(String(activity.id)!==id)throw Error('ACTIVITY_MISMATCH');
    if(String(activity.athlete?.id||'')!==owner){
