@@ -47,8 +47,8 @@ if (!/register\s*\(\s*['"]sw\.js['"]\s*,\s*\{\s*updateViaCache:\s*['"]none['"]\s
 if (/\b(localStorage|indexedDB)\b/i.test(swCode)) {
   errors.push('El Service Worker no debe leer, borrar ni modificar el almacenamiento de datos del usuario');
 }
-if (!/filter\(name => name\.startsWith\(CACHE_PREFIX\) && name !== CACHE_NAME\)/.test(swCode)) {
-  errors.push('La limpieza de caches debe limitarse a versiones anteriores de Running Coach');
+if (!/name\.startsWith\(CACHE_PREFIX\) && name !== CACHE_NAME/.test(swCode) || !/LEGACY_CACHE_NAMES\.has\(name\)/.test(swCode)) {
+  errors.push('La limpieza de caches debe limitarse a versiones anteriores y al cache legado conocido de Running Coach');
 }
 
 if (errors.length) {
