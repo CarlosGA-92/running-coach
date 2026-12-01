@@ -91,3 +91,14 @@ La autorización para una fase no implica autorización para ninguna de estas ac
 - Los tests de actualización/offline deben usar el servidor local de pruebas, datos sintéticos y endpoints de simulación. No conectar Strava, Intervals.icu, Worker ni D1 reales.
 - Los baselines visuales solo se actualizan de forma deliberada; no regenerarlos automáticamente en CI de validación.
 - La validación en Chromium no sustituye la comprobación física de instalación y actualización en Safari/iOS.
+
+## Reglas específicas del Worker y backend
+- Nunca desplegar un Worker ni cambiar Cloudflare bindings, secrets, routes, D1 o permisos sin autorización explícita y separada.
+- Antes de cualquier despliegue backend, obtener el script actualmente desplegado en Cloudflare, comparar su SHA-256 con worker.js del commit candidato y detenerse si existe cualquier diferencia no reconciliada.
+- Exigir copia privada de la versión desplegada, Version ID conocido, health checks y procedimiento de rollback verificado. Un rollback del Worker no revierte D1.
+- Las pruebas del Worker deben simular fetch, D1, OAuth, Strava, Intervals y AI. Nunca usar tokens, atletas, actividades, rutas GPS ni cuentas reales en CI.
+- No registrar tokens, cuerpos de petición, nombres ni IDs de actividades. Los errores y logs deben ser genéricos y no incluir secretos.
+- No introducir migraciones D1, nuevos secretos o bindings como parte de una corrección de código sin revisión y autorización específicas.
+- Los límites locales por isolate son best-effort; no describirlos como rate limiting global. Un binding Cloudflare opcional requiere configuración separada y aprobación.
+- Cualquier CSP debe probarse con Playwright y validar mapas, Service Worker, OAuth, Worker configurable, Intervals y Coach antes de integrarse.
+
