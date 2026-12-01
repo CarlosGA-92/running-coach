@@ -956,6 +956,6 @@ CONTROL: no puedes editar el calendario; solo puedes proponer cambios, que el us
       });
     }
 
-    return new Response('Running Coach AI · puente de Strava. Nada que ver aquí.', { status: 200 });
+    return new Response('Running Coach AI · puente de Strava. Nada que ver aquí.', { status: 200, headers: SECURITY_HEADERS });
   },
 };
