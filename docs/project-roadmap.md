@@ -153,3 +153,19 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 
 
 - Condición de ejecución reforzada antes de integrar: workflow_dispatch exclusivamente y job solo cuando github.ref sea refs/heads/main. El entorno protegido debe permitir únicamente main; las ramas de desarrollo quedan excluidas del acceso al secreto.
+
+
+### 2026-12-01 — Primera auditoría Cloudflare de solo lectura completada
+- PR #6 integrado en `main` mediante squash: commit `79eee74678c5e8bc79aae217d1e3dd05a7ab85c7`. GitHub Pages deployment #46668347442 completado con éxito.
+- Workflow manual #46699375934: ejecución `workflow_dispatch` desde `main`, entorno protegido aprobado, job y todos sus pasos completados con `success`. No hubo operaciones de escritura Cloudflare.
+- Hallazgos comunicados por el usuario desde el resumen privado de Actions: `cool-base-171a` versión 18, SHA-256 distinto de `main` y PR #4; `running-coach-mcp` versión 6, sin contraparte localizada en el repositorio.
+- El resumen `GITHUB_STEP_SUMMARY` no está disponible en los logs consultables por la integración GitHub; los hallazgos de versión/hash anteriores proceden del usuario, no de una lectura independiente del resumen.
+- Comparación estática GitHub: `worker.js` de `main` tiene 655 líneas / 47.743 caracteres; el `worker.js` fijado de PR #4 tiene 972 líneas / 63.204 caracteres. No son equivalentes: PR #4 contiene cambios funcionales/de seguridad sustanciales (diff GitHub: 462 adiciones y 145 eliminaciones en `worker.js`). PR #4 sigue sin integrar.
+- El SHA-256 remoto distinto no demuestra por sí solo si hay diferencias funcionales o de empaquetado. El auditor actual compara bytes de la respuesta remota con `worker.js`; falta una segunda inspección que obtenga el contenido por el endpoint de descarga original y compare contenido de script, normalización de saltos de línea y, si aplica, artefacto de build equivalente. No declarar paridad ni equivalencia hasta completar esa comparación.
+- No se ha creado una copia privada del script desplegado: la auditoría actual mantiene el contenido solo en memoria y lo descarta. La copia privada cifrada y su verificación siguen pendientes; no se publicará código ni backup en este repositorio público, logs o artefactos.
+- No se ha localizado fuente MCP en el árbol completo de `main` (solo aparece `worker.js` como fuente Worker); la búsqueda de código MCP en este repositorio no devolvió resultados. `running-coach-mcp` continúa sin fuente identificada.
+- La recuperación propuesta para `cool-base-171a` se ancla a versión 18 solo como candidato comunicado por el usuario. Antes de usar rollback hay que recuperar del informe privado el Version ID exacto, comprobar que la versión 18 está disponible y confirmar qué deployment está activo. Rollback no revierte D1 ni KV.
+- Seguridad: el log de Actions muestra el Account ID como variable de entorno; no es un secreto API, pero debe enmascararse en la siguiente revisión del workflow para reducir exposición de metadatos. El token sí aparece enmascarado.
+- Siguiente trabajo read-only: mejorar la auditoría para comparar ambas representaciones de script y producir un informe mínimo de hashes/tamaños/normalización; recuperar bindings solo por nombre/tipo y configuración no sensible; localizar el repositorio/fuente original MCP; diseñar backup privado cifrado fuera de GitHub.
+- Futura fase de despliegue: workflow independiente, manual-only, desde `main`, entorno protegido y aprobación por ejecución; Wrangler fijado a versión; token de escritura separado y de mínimo privilegio, almacenado solo en entorno de despliegue. Primero staging/preview aislado, validación funcional, backup privado, rollback probado; producción solo con autorización explícita. No conceder permisos de escritura ahora.
+- Restricciones vigentes: PR #4 permanece abierto y sin integrar; ningún Worker desplegado; sin acceso ni cambios en D1, KV, bindings, secretos, permisos o configuración Cloudflare.
