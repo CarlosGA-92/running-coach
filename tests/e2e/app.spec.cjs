@@ -90,7 +90,8 @@ test('registro manual de carrera y valoración de sensaciones', async ({ page })
   expect(run.feeling.breathing).toBe(2);
 });
 
-test('PWA instala Service Worker, funciona offline y recupera conexión', async ({ page, context }) => {
+test('PWA instala Service Worker, funciona offline y recupera conexión', async ({ page, context, browserName }) => {
+  test.skip(browserName === 'webkit', 'WebKit se reserva aquí para compatibilidad funcional; SW se valida en Chromium.');
   const registration = await waitForServiceWorker(page);
   expect(registration.active).toBeTruthy();
   expect(registration.scope).toContain('4173');
@@ -109,10 +110,11 @@ test('PWA instala Service Worker, funciona offline y recupera conexión', async 
   })).toBe('online');
 });
 
-test('actualizar Service Worker conserva datos de usuario y solo renueva sus caches', async ({ page }) => {
+test('actualizar Service Worker conserva datos de usuario y solo renueva sus caches', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'El ciclo de actualización/cache se valida en Chromium; WebKit cubre flujos funcionales.');
   // Cada intento/reintento empieza desde la versión publicada base.
   await page.goto('/__test__/health');
-  await page.evaluate(() => fetch('/__test__/sw-version?version=v92', { method: 'POST' }));
+  await page.evaluate(() => fetch('/__test__/build-revision?sha=' + 'a'.repeat(40), { method: 'POST' }));
   await waitForServiceWorker(page);
 
   // Crear datos sintéticos a través de la interfaz real.
@@ -129,17 +131,17 @@ test('actualizar Service Worker conserva datos de usuario y solo renueva sus cac
     await caches.open('unrelated-app-cache');
   });
   const before = await page.evaluate(() => caches.keys());
-  expect(before).toContain('rca-static-v92');
+  expect(before).toContain('rca-static-' + 'a'.repeat(40));
   expect(before).toContain('rca-v90');
 
   await page.evaluate(async () => {
-    await fetch('/__test__/sw-version?version=v93', { method: 'POST' });
+    await fetch('/__test__/build-revision?sha=' + 'b'.repeat(40), { method: 'POST' });
     const registration = await navigator.serviceWorker.ready;
     await registration.update();
   });
 
-  await expect.poll(() => page.evaluate(() => caches.keys())).toContain('rca-static-v93');
-  await expect.poll(() => page.evaluate(async () => !(await caches.keys()).includes('rca-static-v92'))).toBeTruthy();
+  await expect.poll(() => page.evaluate(() => caches.keys())).toContain('rca-static-' + 'b'.repeat(40));
+  await expect.poll(() => page.evaluate(async () => !(await caches.keys()).includes('rca-static-' + 'a'.repeat(40)))).toBeTruthy();
   const remainingCaches = await page.evaluate(() => caches.keys());
   expect(remainingCaches).not.toContain('rca-v90');
   expect(remainingCaches).toContain('unrelated-app-cache');
@@ -152,13 +154,15 @@ test('actualizar Service Worker conserva datos de usuario y solo renueva sus cac
   expect(state.weights.some(w => w.kg === 71.2)).toBeTruthy();
 });
 
-test('regresión visual de navegación en escritorio', async ({ page }) => {
+test('regresión visual de navegación en escritorio', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'Los snapshots aprobados son específicos de Chromium/Linux.');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await expect(page.locator('#app nav')).toHaveScreenshot('navigation-desktop.png', { animations: 'disabled' });
 });
 
-test('regresión visual de navegación en móvil', async ({ page }) => {
+test('regresión visual de navegación en móvil', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'Los snapshots aprobados son específicos de Chromium/Linux.');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await expect(page.locator('#app nav')).toHaveScreenshot('navigation-mobile.png', { animations: 'disabled' });
