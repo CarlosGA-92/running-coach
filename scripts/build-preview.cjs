@@ -18,12 +18,12 @@ fs.mkdirSync(output, { recursive: true });
 
 for (const file of files) {
   let data = fs.readFileSync(path.join(root, file));
-  if (file === 'sw.js') {
+  if (file === 'index.html' || file === 'sw.js') {
     const source = data.toString('utf8')
       .replace(/^---\s*\n---\s*\n/, '')
-      .replace(/const CACHE_VERSION = ['"]\{\{\s*site\.github\.build_revision\s*\}\}['"]/, "const CACHE_VERSION = '" + revision + "'");
+      .replace(/\{\{\s*site\.github\.build_revision\s*\}\}/g, revision);
     if (source.includes('{{ site.github.build_revision }}')) {
-      throw new Error('No se pudo resolver el SHA de publicación en sw.js');
+      throw new Error('No se pudo resolver el SHA de publicación en ' + file);
     }
     data = Buffer.from(source);
   }
