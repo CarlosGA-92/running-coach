@@ -20,8 +20,8 @@ for (const file of files) {
   let data = fs.readFileSync(path.join(root, file));
   if (file === 'sw.js') {
     const source = data.toString('utf8')
-      .replace(/^---\\s*\\n---\\s*\\n/, '')
-      .replace(/const CACHE_VERSION = ['"]\\{\\{\\s*site\\.github\\.build_revision\\s*\\}\\}['"]/, "const CACHE_VERSION = '" + revision + "'");
+      .replace(/^---\s*\n---\s*\n/, '')
+      .replace(/const CACHE_VERSION = ['"]\{\{\s*site\.github\.build_revision\s*\}\}['"]/, "const CACHE_VERSION = '" + revision + "'");
     if (source.includes('{{ site.github.build_revision }}')) {
       throw new Error('No se pudo resolver el SHA de publicación en sw.js');
     }
@@ -30,4 +30,4 @@ for (const file of files) {
   fs.writeFileSync(path.join(output, file), data);
 }
 
-process.stdout.write('Vista previa aislada generada con revisión ' + revision + ' (' + files.length + ' archivos).\\n');
+process.stdout.write('Vista previa aislada generada con revisión ' + revision + ' (' + files.length + ' archivos).\n');
