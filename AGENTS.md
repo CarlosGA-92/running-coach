@@ -87,6 +87,7 @@ La autorización para una fase no implica autorización para ninguna de estas ac
 - El Service Worker solo administra caches con el prefijo propio de Running Coach. Nunca borres caches ajenos.
 - La activación/actualización del Service Worker no debe leer, borrar, migrar ni sobrescribir `localStorage` o IndexedDB. El estado deportivo local debe sobrevivir a cualquier actualización de recursos.
 - No cachees respuestas de APIs, OAuth ni servicios externos. La caché offline se limita a recursos estáticos y navegación de la aplicación.
+- Sirve HTML y recursos estáticos con estrategia network-first y fallback a la caché propia: evita mezclar HTML nuevo con JavaScript/CSS obsoletos durante una actualización.
 - Los tests de actualización/offline deben usar el servidor local de pruebas, datos sintéticos y endpoints de simulación. No conectar Strava, Intervals.icu, Worker ni D1 reales.
 - Los baselines visuales solo se actualizan de forma deliberada; no regenerarlos automáticamente en CI de validación.
 - La validación en Chromium no sustituye la comprobación física de instalación y actualización en Safari/iOS.
