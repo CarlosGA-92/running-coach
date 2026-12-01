@@ -11,7 +11,7 @@ permissions:
 jobs:
   prepare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -34,5 +34,19 @@ jobs:
           name: phase2-package-lock
           path: package-lock.json
           retention-days: 1
-      - name: Install Ruby and Jekyll
-        uses: ruby/setup-ruby@a4effe ಅವರನ್ನು
+      - name: Install Jekyll
+        run: gem install jekyll --no-document
+      - name: Build Pages output with Jekyll
+        run: jekyll build --destination _site
+      - name: Verify published file allowlist and exclusions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in index.html style.css core.js app.js sync.js sw.js manifest.webmanifest icon-180.png icon-192.png icon-512.png; do
+            test -f "_site/$file" || { echo "Falta recurso frontend: $file"; exit 1; }
+          done
+          for path in tests scripts docs node_modules package.json package-lock.json AGENTS.md worker.js migrations backend wrangler.toml playwright.config.cjs eslint.config.cjs; do
+            test ! -e "_site/$path" || { echo "Archivo técnico publicado: $path"; exit 1; }
+          done
+          echo "Contenido publicado:"
+          find _site -type f -printf '%P\n' | sort
