@@ -39,11 +39,11 @@ Estos controles no sustituyen una auditoría de seguridad ni una verificación d
 - Evitar subir logs y artefactos con datos reales.
 
 ## Revisión inicial del historial Git
-Se revisó el historial accesible de la rama principal (27 commits visibles en la consulta realizada) y versiones históricas de los archivos principales de integración/cliente: `worker.js` (2 revisiones), `app.js` (18), `sync.js` (7), además de las versiones históricas disponibles de `GUIA.md` e `INSTRUCCIONES.txt`. Se aplicaron patrones heurísticos para secretos comunes (client secrets/API keys, bearer y refresh tokens, claves privadas y formatos conocidos de tokens).
+Se revisaron los metadatos de los 27 commits visibles en la rama principal y el contenido de las revisiones históricas accesibles de `worker.js` (2 versiones), `app.js` (18) y `sync.js` (7). Para `GUIA.md` e `INSTRUCCIONES.txt` se identificaron sus commits históricos, pero en esta pasada solo se inspeccionó el contenido actual, no todas sus versiones anteriores. Se aplicaron patrones heurísticos para secretos comunes (client secrets/API keys, bearer y refresh tokens, claves privadas y formatos conocidos de tokens).
 
 **Resultado:** no se encontraron coincidencias con esos patrones en las revisiones examinadas.
 
-**Limitación:** no equivale a GitHub Secret Scanning ni a un análisis exhaustivo de todos los blobs binarios, todos los objetos Git inaccesibles, formatos no reconocidos o secretos codificados/fragmentados. No se ha ejecutado un escáner especializado del historial completo. No se muestran valores porque no se encontró ninguno; si futuras revisiones detectan alguno, nunca debe copiarse a documentación o chat.
+**Limitación:** no equivale a GitHub Secret Scanning ni a un análisis exhaustivo de todos los blobs binarios, todos los objetos Git inaccesibles, todas las versiones históricas de todos los archivos, formatos no reconocidos o secretos codificados/fragmentados. No se ha ejecutado un escáner especializado del historial completo. No se muestran valores porque no se encontró ninguno; si futuras revisiones detectan alguno, nunca debe copiarse a documentación o chat.
 
 ## Respuesta ante exposición
 Si aparece una credencial real o probable:
