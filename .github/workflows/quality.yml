@@ -45,8 +45,8 @@ jobs:
       - name: Heuristic secret scan across Git history
         run: npm run check:secrets
 
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install Chromium and WebKit
+        run: npx playwright install --with-deps chromium webkit
 
       - name: Playwright functional and visual smoke tests
         run: npm run test:e2e
