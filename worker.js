@@ -416,6 +416,8 @@ async function v4Handle(req,env,ctx,url,cors){
    return V4_JSON({access_token:tokens.access_token,expires_at:tokens.expires_at},200,hdr);
   }catch(e){return V4_JSON({error:'V4 no pudo renovar; reautoriza en Ajustes.'},503,hdr)}
  }
+ const ip=req.headers.get('CF-Connecting-IP')||'v4-client';
+ if(!await allowRate(env,'v4-ip:'+ip,120,60000,1))return V4_JSON({error:'Demasiadas peticiones'},429,{...hdr,'Retry-After':'60'});
  if(!(await v4VerifiedAthlete(req,env)))return V4_JSON({error:'Strava no autorizado'},401,hdr);
  if(url.pathname==='/background/retry'&&req.method==='POST'){
   if(!await allowRate(env,'v4-retry:'+V4_ID(env),30,60000,6))return V4_JSON({error:'Demasiadas peticiones'},429,{...hdr,'Retry-After':'60'});
