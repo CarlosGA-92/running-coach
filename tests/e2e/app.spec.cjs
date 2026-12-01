@@ -110,6 +110,9 @@ test('PWA instala Service Worker, funciona offline y recupera conexión', async 
 });
 
 test('actualizar Service Worker conserva datos de usuario y solo renueva sus caches', async ({ page }) => {
+  // Cada intento/reintento empieza desde la versión publicada base.
+  await page.goto('/__test__/health');
+  await page.evaluate(() => fetch('/__test__/sw-version?version=v92', { method: 'POST' }));
   await waitForServiceWorker(page);
 
   // Crear datos sintéticos a través de la interfaz real.
@@ -119,11 +122,7 @@ test('actualizar Service Worker conserva datos de usuario y solo renueva sus cac
   await page.locator('[data-act="wt-save"]').click();
 
   const marker = 'pwa-preservation-check';
-  await page.evaluate(markerValue => {
-    const state = JSON.parse(localStorage.getItem('rca_state_v1'));
-    state.__pwaTestMarker = markerValue;
-    localStorage.setItem('rca_state_v1', JSON.stringify(state));
-  }, marker);
+  await page.evaluate(markerValue => localStorage.setItem('rca_pwa_test_marker', markerValue), marker);
 
   const before = await page.evaluate(() => caches.keys());
   expect(before).toContain('rca-static-v92');
@@ -140,7 +139,8 @@ test('actualizar Service Worker conserva datos de usuario y solo renueva sus cac
   await page.reload();
   await expect(page.locator('#app nav')).toBeVisible();
   const state = await page.evaluate(() => JSON.parse(localStorage.getItem('rca_state_v1')));
-  expect(state.__pwaTestMarker).toBe(marker);
+  const storedMarker = await page.evaluate(() => localStorage.getItem('rca_pwa_test_marker'));
+  expect(storedMarker).toBe(marker);
   expect(state.weights.some(w => w.kg === 71.2)).toBeTruthy();
 });
 
