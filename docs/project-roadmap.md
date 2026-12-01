@@ -19,7 +19,7 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 | Auditoría inicial | Completada | Inspección estática de arquitectura, cliente, Worker, PWA, D1 inferida, GitHub y Pages. |
 | Fase 1 — documentación y gobierno | Integrada | PR #1 integrado mediante squash en `main` (commit `c3c6578`). Documentación y reglas de gobierno publicadas. |
 | Fase 2 — base de calidad | Integrada | PR #2 integrado mediante squash en commit `07aa9d8`. `npm ci`, 10/10 unitarias, 3/3 E2E, Jekyll y allowlist de Pages verificados. Pages deployment #46641164881 completado con éxito. |
-| Fase 3 — protección PWA y pruebas | En validación final de PR #3 | Versionado automático por SHA de GitHub Pages, limpieza acotada de caches, preservación de datos, E2E Chromium + WebKit y vista previa aislada como artefacto. Integración autorizada al superar CI y revisión final; pruebas físicas iPhone tras publicar. |
+| Fase 3 — protección PWA y pruebas | CI verde; lista para integrar PR #3 | Versionado automático por SHA de Pages en HTML y SW, network-first para evitar mezclas, limpieza acotada de caches, datos preservados, E2E Chromium + WebKit 14/14 y preview aislado. Integración autorizada; iPhone físico pendiente tras publicar. |
 | Fase 4 — seguridad del Worker | Autorizada; preparación tras Fase 3 | Rama independiente. Auditoría OAuth/state/refresh, autenticación/autorización, interpolación HTML/XSS, CSP, abuso de endpoints y pruebas simuladas. No desplegar Worker ni cambiar producción. |
 | Fase 5 — D1 y migraciones | Pendiente | Obtener esquema real en solo lectura, definir baseline y migraciones locales/staging; producción solo con aprobación explícita. |
 | Fase 6 — despliegue controlado | Pendiente | Pipeline Pages/Worker con staging y aprobación manual para producción; sin despliegue automático no aprobado. |
@@ -48,7 +48,7 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - [x] Añadir `_config.yml` con exclusiones Jekyll explícitas y validar `_site` en GitHub Actions.
 - [x] Generar `package-lock.json` auténtico en GitHub Actions y validar `npm ci`.
 - [x] Resolver el versionado PWA automático y añadir pruebas de actualización, offline, persistencia y caches ajenos.
-- [ ] Completar CI Chromium + WebKit y revisión final del PR #3.
+- [x] CI Chromium + WebKit y revisión final del PR #3: 14/14 E2E, 10/10 unitarias, lint, sintaxis, checker PWA y secret scan correctos.
 - [ ] Ampliar E2E a edición de sesión, registro de actividad, evaluación, peso y export/import con fixtures sintéticos.
 - [ ] Revisar endpoints sensibles del Worker y los puntos de inserción HTML.
 - [ ] Obtener esquema D1 real mediante acceso de solo lectura autorizado.
@@ -126,3 +126,12 @@ Convertir Running Coach en una aplicación personal fiable y mantenible, con aut
 - Pendiente ejecutar CI completo y revisar el resultado antes de integrar PR #3. La integración está autorizada por el usuario condicionada a estas comprobaciones.
 - Tras publicar, las pruebas en el iPhone se harán sobre la PWA existente; no se debe eliminar ni reinstalar. Se comprobarán apertura, versión actualizada, datos locales, offline y reconexión. La exportación de seguridad ya ha sido confirmada por el usuario.
 - Fase 4 autorizada en rama independiente. Prohibido desplegar Worker o alterar Cloudflare/D1/secretos/configuración de producción. Antes de cualquier futuro despliegue backend se exige comparar `worker.js` del repo con el código desplegado y definir rollback verificable.
+
+### 2026-12-01 — Resultado final de validación Fase 3
+- PR #3: `pwa/phase-3-offline-resilience`, head `7fdc0dcefe0cc30c903ecdba69e45f253feb33f2`. CI #46648200930 verde: 10/10 unitarias, 14/14 Playwright (Chromium 9/9, WebKit 5/5), sintaxis, ESLint, checker PWA bloqueante y secret scan correctos.
+- El versionado se deriva del mismo `site.github.build_revision` para `CACHE_VERSION` y query strings `?v=` de HTML/CSS/JS/manifest/iconos. No hay contadores manuales. `updateViaCache: 'none'` fuerza la actualización del script.
+- Los recursos estáticos son network-first con fallback a cache propia; test sintético demuestra que un `app.js` antiguo no prevalece sobre la red. Offline y reconexión también verificados.
+- Prueba de actualización: nueva caché instalada, caché anterior `rca-static-*` y legado `rca-v90` eliminados, cache ajena y su contenido conservados, localStorage/peso sintético intactos.
+- Preview aislado de 10 archivos generado con SHA `23d80bd20a06d7a6cfa10ed2d876b15e299a42cd`; artefacto disponible siete días. No se publicó ni modificó Pages/Worker.
+- PR #3 queda listo para integración autorizada. Tras merge, comprobar build/deploy de GitHub Pages y contenido servido de `index.html`/`sw.js` antes de pedir la validación en iPhone.
+- Fase 4: iniciar rama independiente tras integrar Fase 3. No desplegar Worker; antes de cualquier despliegue backend se exige comprobar paridad exacta del código desplegado en Cloudflare con `worker.js` y validar recuperación/rollback.
