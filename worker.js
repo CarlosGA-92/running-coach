@@ -313,23 +313,37 @@ async function v4ProcessEvent(env,event){
  const id=String(event.object_id);
  const owner=String(event.owner_id);
  if(owner!==V4_ID(env)||event.object_type!=='activity')return;
- if(event.aspect_type!=='create')return;
+ if(!['create','delete'].includes(event.aspect_type))return;
  try{
+  const tokens=await v4Tokens(env);const access=tokens?.access_token;
+  if(!access)throw Error('Sin autorizacion de segundo plano');
+  const detail=await fetch('https://www.strava.com/api/v3/activities/'+encodeURIComponent(id),{
+   headers:{Authorization:'Bearer '+access},signal:AbortSignal.timeout(15000)
+  });
   let result;
-  if(event.aspect_type==='delete')result=await v4UpdateState(env,'delete',{id});
-  else{
-   const tokens=await v4Tokens(env);const access=tokens?.access_token;
-   if(!access)throw Error('Sin autorizacion de segundo plano');
-   const detail=await fetch('https://www.strava.com/api/v3/activities/'+encodeURIComponent(id),{headers:{Authorization:'Bearer '+access}});
+  if(event.aspect_type==='delete'){
+   if(detail.status===404){
+    result=await v4UpdateState(env,'delete',{id});
+   }else if(detail.ok){
+    const activity=await detail.json().catch(()=>null);
+    if(String(activity?.athlete?.id||'')!==owner)result='ignored';
+    else result='ignored'; // Sigue existiendo: no aceptar un borrado falsificado.
+   }else throw Error('STRAVA_DELETE_CHECK_'+detail.status);
+  }else{
    if(!detail.ok)throw Error('STRAVA_ACTIVITY_'+detail.status);
    const activity=await detail.json();
-   if(String(activity.id)!==id)throw Error('Activity mismatch');
-   result=await v4UpdateState(env,'create',activity);
+   if(String(activity.id)!==id)throw Error('ACTIVITY_MISMATCH');
+   if(String(activity.athlete?.id||'')!==owner){
+    result='ignored';
+   }else{
+    result=await v4UpdateState(env,'create',activity);
+   }
   }
   await env.DB.prepare('UPDATE rc_v4_events SET status=?,last_error=NULL,processed_at=? WHERE event_key=?').bind(result,new Date().toISOString(),event.event_key).run();
  }catch(err){
-  await env.DB.prepare('UPDATE rc_v4_events SET status=?,last_error=? WHERE event_key=?').bind('retry',String(err.message||err).slice(0,100),event.event_key).run().catch(()=>{});
-  console.warn('RC V4 event requires retry',event.event_key,String(err.message||err));
+  const safeError=String(err?.message||'WORKER_ERROR').replace(/[^A-Z0-9_]/gi,'_').slice(0,60);
+  await env.DB.prepare('UPDATE rc_v4_events SET status=?,last_error=? WHERE event_key=?').bind('retry',safeError,event.event_key).run().catch(()=>{});
+  console.warn('RC V4 event processing failed',safeError);
  }
 }
 async function v4Subscription(env){
@@ -354,14 +368,17 @@ async function v4ReceiveEvent(req,env,ctx){
  const raw=await req.text();if(raw.length>4096)return V4_JSON({error:'Grande'},413);
  let e;try{e=JSON.parse(raw)}catch(_){return V4_JSON({error:'JSON'},400)}
  if(String(e.subscription_id)!==String(await v4Subscription(env))||String(e.owner_id)!==V4_ID(env))return V4_JSON({error:'No autorizado'},403);
+ if(!await allowRate(env,'webhook:'+V4_ID(env),120,60000,1))
+  return V4_JSON({error:'Demasiadas notificaciones'},429,{'Retry-After':'60'});
  if(e.object_type==='athlete'&&e.updates?.authorized==='false'){
   // Do not retain renewable credential after athlete revokes access.
   ctx.waitUntil(env.DB.batch([env.DB.prepare('DELETE FROM rc_v4_credentials WHERE athlete_id=?').bind(V4_ID(env)),env.DB.prepare('DELETE FROM rc_v4_devices WHERE athlete_id=?').bind(V4_ID(env))]));
+  v4AccessCache.delete(V4_ID(env));
   return V4_JSON({ok:true});
  }
- if(e.object_type==='activity'&&e.aspect_type==='delete'){console.warn('V4: Strava delete received; requires manual privacy reconciliation',String(e.object_id));return V4_JSON({ok:true,manualReview:true});}
- if(e.object_type!=='activity'||e.aspect_type!=='create')return V4_JSON({ok:true,ignored:true});
- if(!/^\d+$/.test(String(e.object_id)))return V4_JSON({error:'ID'},400);
+ if(e.object_type!=='activity'||!['create','delete'].includes(e.aspect_type))return V4_JSON({ok:true,ignored:true});
+ if(!/^\d+$/.test(String(e.object_id))||!Number.isSafeInteger(Number(e.event_time))||Number(e.event_time)<=0)
+  return V4_JSON({error:'Evento no válido'},400);
  // Acknowledge immediately. A durable event record is written before returning 200.
  const key=[e.subscription_id,e.object_id,e.aspect_type,e.event_time].join(':');
  await env.DB.prepare('INSERT OR IGNORE INTO rc_v4_events (event_key,object_id,aspect_type,owner_id,status,received_at) VALUES (?,?,?,?,?,?)')
